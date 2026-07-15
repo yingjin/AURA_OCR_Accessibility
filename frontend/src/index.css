@@ -1,0 +1,65 @@
+/* Rice University blue theme - brand.rice.edu/colors */
+:root {
+  --rice-blue: #00205B;
+  --rice-gray: #7C7E7F;
+  --rice-rich-blue: #0A509E;
+  --rice-medium-blue: #4D9AD4;
+  --rice-bright-blue: #9FDDF9;
+  --rice-light-gray: #E0E2E6;
+  --rice-light-blue-gray: #ADC7DC;
+  --bg: #f0f2f5;
+  --surface: #ffffff;
+  --border: #ADC7DC;
+  --text: #1a1d21;
+  --muted: #7C7E7F;
+  --accent: #00205B;
+  --accent-hover: #0A509E;
+  --success: #005B50;
+  --error: #C04829;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+/* Ensure form card is visible (fallback if App.css fails or is cached) */
+.card,
+.form-card {
+  display: block !important;
+  visibility: visible !important;
+  min-height: 200px !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  padding: 1.25rem 1.5rem !important;
+  margin-bottom: 1rem !important;
+}
+.form-card .form-row { display: flex !important; flex-wrap: wrap !important; gap: 1rem !important; margin-bottom: 1rem !important; }
+.form-card label:not(.checkbox-label) { display: flex !important; flex-direction: column !important; gap: 0.35rem !important; }
+.form-card input:not([type="checkbox"]):not([type="radio"]), .form-card select { padding: 0.5rem 0.75rem !important; min-width: 180px !important; }
+.form-card input[type="checkbox"], .form-card input[type="radio"] { min-width: 0 !important; width: auto !important; padding: 0 !important; }
+.form-card button { padding: 0.5rem 1rem !important; margin-top: 0.5rem !important; cursor: pointer !important; }
+.form-card-title { margin: 0 0 1rem !important; font-size: 1.1rem !important; }
+
+code, .mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.9em;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input, select {
+  font-family: inherit;
+}

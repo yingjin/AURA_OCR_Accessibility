@@ -1,0 +1,1012 @@
+#root {
+  min-height: 100vh;
+}
+
+.app {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+  min-height: 100vh;
+}
+
+header {
+  margin-bottom: 2.5rem;
+}
+
+header h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.card {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  min-height: 120px;
+}
+
+.card h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.card .muted {
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+}
+
+.form-card-title {
+  margin: 0 0 1rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.form-intro {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.form-intro .user-bar {
+  display: block;
+  margin-top: 0.5rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent-hover);
+}
+
+.form-card form {
+  margin-bottom: 1rem;
+}
+
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.form-row:last-of-type {
+  margin-bottom: 0.5rem;
+}
+
+.service-description {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.service-label select {
+  min-width: 220px;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.card input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.form-card form button {
+  margin-top: 0.25rem;
+}
+
+.card label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.card label span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.card input[type="text"],
+.card input[type="password"],
+.card input[type="file"] {
+  display: block;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  min-width: 180px;
+  width: 100%;
+  max-width: 280px;
+}
+
+.card input[type="file"] {
+  font-size: 0.9rem;
+}
+
+.card button {
+  padding: 0.5rem 1rem;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.card button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.card button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.result {
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 0.875rem;
+}
+
+.result.success {
+  background: rgba(0, 91, 80, 0.12);
+  border: 1px solid rgba(0, 91, 80, 0.35);
+  color: var(--success);
+}
+
+.result.error {
+  background: rgba(192, 72, 41, 0.12);
+  border: 1px solid rgba(192, 72, 41, 0.35);
+  color: var(--error);
+}
+
+.result pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.checkbox-label {
+  display: table !important;
+  flex-direction: unset !important;
+  border-collapse: collapse;
+  cursor: pointer;
+  width: auto;
+}
+
+.checkbox-label input[type="checkbox"],
+.checkbox-label input[type="radio"] {
+  display: table-cell !important;
+  vertical-align: middle;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0;
+  cursor: pointer;
+}
+
+.checkbox-label > span {
+  display: table-cell;
+  vertical-align: middle;
+  padding-left: 0.5rem;
+}
+
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.checkbox-group .checkbox-label {
+  margin: 0;
+}
+
+.download-file-label {
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 4px;
+}
+
+.download-file-label-text {
+  width: 100%;
+}
+
+.mode-options-row {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.mode-options-table {
+  width: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.mode-options-tr {
+  cursor: pointer;
+}
+
+.mode-options-control {
+  width: 0;
+  vertical-align: middle;
+  padding: 0.35rem 0.35rem 0.35rem 0;
+  white-space: nowrap;
+}
+
+.mode-options-control input[type="radio"],
+.mode-options-control input[type="checkbox"] {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer;
+  vertical-align: middle;
+  flex: none !important;
+}
+
+.mode-options-label {
+  padding: 0.35rem 0;
+  font-size: 0.9rem;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: normal;
+  width: auto;
+}
+
+.mode-options-label label {
+  display: inline;
+  flex-direction: unset;
+  gap: unset;
+  cursor: pointer;
+  font-size: inherit;
+  color: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.label-span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  width: 100%;
+  margin-bottom: 0.25rem;
+}
+
+/* Sidebar layout */
+.app-with-sidebar {
+  display: flex;
+  min-height: 100vh;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.app-sidebar {
+  width: 220px;
+  min-width: 220px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sidebar-brand {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+  letter-spacing: -0.02em;
+  color: #00205B;
+}
+
+.sidebar-loading {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.sidebar-btn {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.sidebar-btn:hover {
+  background: rgba(0, 32, 91, 0.1);
+}
+
+.sidebar-btn.active {
+  background: rgba(0, 32, 91, 0.15);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.sidebar-download-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sidebar-download-wrap .sidebar-btn {
+  width: 100%;
+}
+
+.sidebar-badge {
+  font-size: 0.75rem;
+  color: var(--muted);
+  padding-left: 0.75rem;
+}
+
+.sidebar-badge[data-count]:not([data-count="0"]) {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sidebar-logout {
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.sidebar-logout:hover {
+  color: var(--text);
+}
+
+.sidebar-login-label {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.app-main {
+  flex: 1;
+  padding: 1.5rem 2rem;
+  overflow-y: auto;
+  max-width: 900px;
+}
+
+.main-user-bar {
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-bottom: 1rem;
+}
+
+.main-user-bar strong {
+  color: var(--text);
+}
+
+.app-main .admin-section h2 {
+  font-size: 1.25rem;
+  margin: 0 0 1rem;
+}
+
+/* Mathpix JSON viewer modal */
+.mathpix-viewer-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.mathpix-viewer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.mathpix-viewer-panel {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  max-width: 1400px;
+  width: min(95vw, 1400px);
+  height: 85vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Layout visualization: use full viewport */
+.mathpix-viewer-modal--layout-fullscreen {
+  padding: 0;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+.mathpix-viewer-modal--layout-fullscreen .layout-viewer-panel {
+  max-width: none;
+  width: 100%;
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.mathpix-viewer-modal--layout-fullscreen .mathpix-viewer-body {
+  padding: 0.5rem 0.75rem;
+}
+
+.mathpix-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.mathpix-viewer-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mathpix-viewer-close {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.mathpix-viewer-close:hover {
+  background: rgba(0, 32, 91, 0.1);
+  color: var(--text);
+}
+
+.mathpix-viewer-body {
+  padding: 1.25rem;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+.mathpix-viewer-body-single {
+  height: 100%;
+  overflow-y: auto;
+}
+
+.mathpix-viewer-body-split {
+  display: flex;
+  height: 100%;
+}
+
+.mathpix-viewer-body-split.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.mathpix-viewer-json-pane {
+  flex: 0.9;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.mathpix-viewer-pdf-pane {
+  flex: 1.4;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  padding-left: 0.75rem;
+}
+
+/* PDF on the left (same viewer as Downloads, wider PDF column) */
+.mathpix-viewer-body-split.mathpix-viewer-split-pdf-left .mathpix-viewer-pdf-pane {
+  border-left: none;
+  padding-left: 0;
+  border-right: 1px solid var(--border);
+  padding-right: 0.75rem;
+}
+
+.mathpix-viewer-body-split.mathpix-viewer-split-pdf-left .mathpix-viewer-json-pane {
+  padding-left: 0.25rem;
+}
+
+.mathpix-viewer-divider {
+  width: 10px;
+  margin: 0 0.5rem;
+  cursor: col-resize;
+  position: relative;
+  flex: 0 0 10px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.mathpix-viewer-divider::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.mathpix-viewer-divider:hover::before,
+.mathpix-viewer-divider.is-resizing::before {
+  background: var(--accent);
+}
+
+.mathpix-viewer-pdf-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.mathpix-viewer-pdf-frame {
+  flex: 1;
+  min-height: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.mathpix-viewer-loading,
+.mathpix-viewer-error,
+.mathpix-viewer-empty {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.mathpix-viewer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mathpix-viewer-block {
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+.mathpix-viewer-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mathpix-viewer-math {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+}
+
+.mathpix-viewer-math .katex {
+  font-size: 1.1em;
+}
+
+.mathpix-viewer-text-wrap,
+.mathpix-viewer-mmd-wrap {
+  display: inline;
+}
+
+.mathpix-viewer-math-inline {
+  display: inline;
+}
+
+.mathpix-viewer-math-inline .katex {
+  font-size: 1.05em;
+}
+
+.mathpix-viewer-math-inline-wrap {
+  display: block;
+  margin: 0.35rem 0;
+}
+
+.mathpix-viewer-latex-raw-inline {
+  font-size: 0.9em;
+  background: rgba(0, 32, 91, 0.08);
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+}
+
+.mathpix-viewer-latex-raw,
+.mathpix-viewer-mmd {
+  margin: 0.35rem 0;
+  padding: 0.5rem 0.75rem;
+  background: rgba(0, 32, 91, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mathpix-viewer-raw {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.layout-files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.layout-files-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(0, 32, 91, 0.03);
+}
+
+.layout-viewer-panel {
+  max-width: 1680px;
+  width: min(98vw, 1680px);
+  height: 88vh;
+}
+
+.layout-viewer-body-split {
+  display: flex;
+  gap: 0.75rem;
+  height: 100%;
+  min-height: 0;
+}
+
+.layout-viewer-body-split--no-pdf .layout-viewer-pdf-pane {
+  display: none;
+}
+
+.layout-viewer-pdf-pane {
+  flex: 1.15;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  padding-right: 0.5rem;
+}
+
+/* Middle: stacked rows; each <label> is flex row: checkbox then text (one line), rows right-aligned */
+.layout-viewer-controls-pane {
+  flex: 0 0 auto;
+  width: 10.75rem;
+  max-width: 12rem;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: stretch;
+  padding: 0 0.35rem 0 0;
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.layout-viewer-controls-sep {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0.45rem 0;
+  flex-shrink: 0;
+  align-self: stretch;
+}
+
+.layout-viewer-controls-hint {
+  font-size: 0.62rem;
+  color: #7c7e7f;
+  margin: 0 0 0.4rem 0;
+  text-align: right;
+  width: 100%;
+}
+
+.layout-viewer-controls-pane .layout-viewer-ocr-label {
+  justify-content: flex-end;
+  width: 100%;
+  margin-bottom: 0.15rem;
+  box-sizing: border-box;
+}
+
+.layout-viewer-controls-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.28rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding-right: 0.1rem;
+  box-sizing: border-box;
+}
+
+/* Pairs with inline style display:flex; align-items:center on <label> — layout here: gap, width, right edge */
+.layout-viewer-controls-list .layout-viewer-checkbox-label {
+  justify-content: flex-end;
+  gap: 0.35rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.layout-viewer-control-row {
+  font-size: 0.68rem;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.layout-viewer-control-checkbox {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.layout-viewer-checkbox-label .layout-viewer-control-label {
+  text-align: left;
+}
+
+.layout-viewer-control-label {
+  font-weight: 500;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.layout-viewer-controls-placeholder {
+  flex: 1;
+  min-height: 1rem;
+}
+
+.layout-viewer-canvas-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-left: 0.15rem;
+}
+
+/* Top of middle pane: hide/show PDF (separated from Words by hr) */
+.layout-viewer-controls-pdf-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.layout-viewer-controls-sep-after-pdf {
+  margin-top: 0;
+}
+
+.layout-viewer-viz-toggle {
+  font-size: 0.75rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(0, 32, 91, 0.06);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.layout-viewer-viz-toggle:hover {
+  background: rgba(0, 32, 91, 0.1);
+}
+
+.layout-viewer-canvas-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.layout-pages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.layout-page-card {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  padding: 0.5rem;
+}
+
+.layout-page-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #4a4d52;
+  margin-bottom: 0.5rem;
+}
+
+.layout-page-canvas {
+  position: relative;
+  width: 100%;
+  border: 1px solid #d9dce2;
+  border-radius: 4px;
+  background: #f7f9fc;
+  overflow: hidden;
+  container-type: size;
+}
+
+.layout-line-box {
+  position: absolute;
+  border: 1px solid rgba(10, 80, 158, 0.85);
+  background: rgba(10, 80, 158, 0.14);
+  box-sizing: border-box;
+}
+
+.layout-overlay-box {
+  position: absolute;
+  border-width: 1.5px;
+  border-style: solid;
+  box-sizing: border-box;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+/* Layout tags: outline only — no OCR text inside the box */
+.layout-overlay-box--layout-only {
+  background: transparent !important;
+}
+
+.layout-overlay-box-text {
+  position: absolute;
+  inset: 2px;
+  font-size: clamp(5px, 2.2cqmin, 11px);
+  line-height: 1.15;
+  word-break: break-word;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  -webkit-box-orient: vertical;
+}
+
+/*
+ * Per-word OCR — mirrors project root main.html (canvas): bbox fill+stroke, clip,
+ * DM Mono text at (1,1), font size clamp(6, bh*0.62, 13). Does not affect searchable PDF.
+ */
+.layout-overlay-word-wrap {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.layout-overlay-word-text-mainhtml {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  margin: 0;
+  padding: 0;
+  max-width: calc(100% - 2px);
+  font-family: 'DM Mono', ui-monospace, monospace;
+  font-weight: 400;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* Layout JSON formulas: OCR text inside region (main.html inline / formula block style) */
+.layout-overlay-formula-wrap {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-width: 1.5px;
+  border-style: solid;
+  pointer-events: auto;
+}
+
+.layout-overlay-formula-text {
+  position: absolute;
+  inset: 2px;
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+  line-height: 1.2;
+  overflow: hidden;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* KaTeX-rendered math (inherits font-size from inline style for bbox scaling) */
+.layout-overlay-formula-katex {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow: auto;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-family: KaTeX_Main, 'Times New Roman', serif;
+}
+
+.layout-overlay-formula-katex .katex {
+  color: inherit !important;
+  font-size: 1em !important;
+}
+
+.layout-overlay-formula-katex .katex-display {
+  margin: 0;
+}
+
+/* Raw LaTeX fallback when KaTeX cannot render */
+.layout-overlay-formula-fallback {
+  font-family: 'DM Mono', ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}

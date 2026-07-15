@@ -1,0 +1,47 @@
+# Sensitive config — contains API keys, passwords, local paths
+application.properties
+application.properties.local
+application-local.properties
+application-*.properties
+!application.properties.example
+!application.properties.local.example
+
+# Credentials and secrets
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+.env
+.env.*
+
+# Build outputs
+target/
+build/
+frontend/dist/
+frontend/node_modules/
+
+# Logs
+*.log
+run.log
+
+# IDE / editor
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*.temp
+.claude/
+**/.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Spring Boot
+spring-boot-devtools.properties
+
+# Local asset stores / sample uploads (keep paths out of git)
+assetstore/
+**/assetstore/

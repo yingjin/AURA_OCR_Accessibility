@@ -1,0 +1,52 @@
+# Copy this file to application.properties and fill in your values.
+# application.properties is gitignored — never commit real credentials.
+
+server.port=8081
+server.tomcat.connection-timeout=600000
+
+# GCP credentials (optional, if using GCP services)
+# spring.cloud.gcp.credentials.location=file:/path/to/your-gcp-credentials.json
+
+## MULTIPART
+spring.servlet.multipart.enabled=true
+spring.servlet.multipart.file-size-threshold=2KB
+spring.servlet.multipart.max-file-size=500MB
+spring.servlet.multipart.max-request-size=500MB
+
+## File Storage
+# Base directory for batch processing. Per-user layout:
+#   {baseDIR}/{username}/projects/{projectName}/
+doci.baseDIR=/path/to/assetstore/
+
+## Azure Document Intelligence (required for OCR / layout / searchable PDF)
+doci.endpoint=https://YOUR_RESOURCE.cognitiveservices.azure.com/
+doci.key=YOUR_AZURE_DOC_INTELLIGENCE_KEY
+
+## Azure Computer Vision (optional / legacy — not required by current core services)
+# docv.endpoint=https://YOUR_RESOURCE.cognitiveservices.azure.com/
+# docv.key=YOUR_AZURE_VISION_KEY
+
+## PostgreSQL database (required for auth and usage logging)
+doci.url=jdbc:postgresql://localhost:5432/YOUR_DB_NAME
+doci.username=YOUR_DB_USER
+doci.password=YOUR_DB_PASSWORD
+
+## UI — Services tab (comma-separated service ids; empty = show all non-legacy services)
+# Full list (see AuraServiceCatalog.java): runPipeline, getOCR, getSearchablePDF,
+# getAzureSearchablePDF, getLayoutJson, enhanceLayoutJsonWithMathpixIfPossible,
+# taggingPdf, generateAccessibilityReport, loadToDB, detectDigitalBorn, mathpixJsonService
+# Example — hide loadToDB and mathpixJsonService:
+# doci.ui.display-services=runPipeline,getOCR,getSearchablePDF,getAzureSearchablePDF,getLayoutJson,enhanceLayoutJsonWithMathpixIfPossible,taggingPdf,generateAccessibilityReport,detectDigitalBorn
+doci.ui.display-services=
+
+## OpenAI (optional — figure alt text for PDF/UA tagging)
+# doci.openai.api_key=YOUR_OPENAI_API_KEY
+# doci.openai.model=gpt-4o-mini
+# Write figure crops / prompts / alt-text sidecars under layoutJson/figureAltText/ (default off)
+doci.openai.debug=false
+
+## Mathpix (optional — formula enhancement / Mathpix JSON)
+# doci.mathpix.api_key=YOUR_MATHPIX_APP_KEY
+# doci.mathpix.app_id=YOUR_MATHPIX_APP_ID
+# doci.mathpix.api_url=https://api.mathpix.com/v3/text
+# doci.mathpix.api_pdf_url=https://api.mathpix.com/v3/pdf

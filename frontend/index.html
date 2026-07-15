@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AURA OCR services</title>
+    <!-- DM Mono: matches project root main.html Layout Comparator word OCR -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: system-ui, sans-serif; background: #f0f2f5; color: #1a1d21; min-height: 100vh; padding: 2rem; }
+      .app { max-width: 600px; margin: 0 auto; }
+      h1 { margin: 0 0 1.5rem; font-size: 1.5rem; color: #00205B; }
+      .card { background: #fff; border: 1px solid #ADC7DC; border-radius: 10px; padding: 1.5rem; margin-bottom: 1rem; }
+      .form-intro { margin: 0 0 1rem; color: #7C7E7F; font-size: 0.9rem; }
+      .form-row { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
+      label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.8rem; color: #7C7E7F; text-transform: uppercase; }
+      input[type="text"], select { padding: 0.5rem 0.75rem; background: #fff; border: 1px solid #ADC7DC; border-radius: 6px; color: #1a1d21; min-width: 200px; font-size: 1rem; }
+      button { padding: 0.5rem 1rem; background: #00205B; color: #fff; border: none; border-radius: 6px; font-weight: 600; font-size: 1rem; cursor: pointer; margin-top: 0.25rem; }
+      button:hover { background: #0A509E; }
+      #root { display: block !important; min-height: 200px !important; }
+    </style>
+  </head>
+  <body>
+    <!-- This form shows immediately. React will replace #root when it loads. -->
+    <div id="root">
+      <div class="app">
+        <h1>AURA OCR services</h1>
+        <div class="card">
+          <p class="form-intro">Enter project name and choose a service. Click Run to call the backend.</p>
+          <form id="static-form">
+            <div class="form-row">
+              <label>
+                Project name
+                <input type="text" name="project" value="etd-input" placeholder="e.g. etd-input" />
+              </label>
+              <label>
+                Service
+                <select name="service" id="service-select">
+                  <option value="getOCR">Get OCR</option>
+                  <option value="getAzureSearchablePDF">Get Azure Searchable PDF</option>
+                  <option value="getLayoutJson">Get Layout JSON</option>
+                  <option value="loadToDB">Load to DB</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit">Run</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Static form: on submit, go to the chosen endpoint (works without React)
+      document.getElementById('static-form').onsubmit = function(e) {
+        e.preventDefault();
+        var project = encodeURIComponent(this.project.value.trim());
+        var path = this.service.value;
+        window.location.href = '/' + path + '?project=' + project;
+      };
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

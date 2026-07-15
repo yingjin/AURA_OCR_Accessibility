@@ -1,0 +1,53 @@
+# Local development / testing config.
+# Copy to application.properties.local and fill in your values.
+# application.properties.local is gitignored — never commit real credentials.
+#
+# Use this file so production (e.g. a remote server) keeps using application.properties
+# and your machine uses application.properties.local when you run locally.
+#
+# Run with:
+#   mvn spring-boot:run \
+#     -Dspring.config.additional-location=file:./src/main/resources/application.properties.local
+
+server.port=8081
+server.tomcat.connection-timeout=600000
+
+# GCP credentials (optional)
+# spring.cloud.gcp.credentials.location=file:/path/to/your-gcp-credentials.json
+
+## MULTIPART
+spring.servlet.multipart.enabled=true
+spring.servlet.multipart.file-size-threshold=2KB
+spring.servlet.multipart.max-file-size=500MB
+spring.servlet.multipart.max-request-size=500MB
+
+## File Storage (use a path on your machine)
+doci.baseDIR=/path/to/your/local/assetstore/
+
+## Azure Document Intelligence (required for OCR / layout / searchable PDF)
+doci.endpoint=https://YOUR_RESOURCE.cognitiveservices.azure.com/
+doci.key=YOUR_AZURE_DOC_INTELLIGENCE_KEY
+
+## Azure Computer Vision (optional / legacy)
+# docv.endpoint=https://YOUR_RESOURCE.cognitiveservices.azure.com/
+# docv.key=YOUR_AZURE_VISION_KEY
+
+## PostgreSQL (local instance)
+doci.url=jdbc:postgresql://localhost:5432/pcast
+doci.username=pcast
+doci.password=YOUR_LOCAL_DB_PASSWORD
+
+## UI — Services tab (comma-separated; empty = all non-legacy services)
+# doci.ui.display-services=runPipeline,getOCR,getSearchablePDF,taggingPdf,generateAccessibilityReport
+doci.ui.display-services=
+
+## OpenAI (optional — figure alt text)
+# doci.openai.api_key=YOUR_OPENAI_API_KEY
+# doci.openai.model=gpt-4o-mini
+doci.openai.debug=false
+
+## Mathpix (optional)
+# doci.mathpix.api_key=YOUR_MATHPIX_APP_KEY
+# doci.mathpix.app_id=YOUR_MATHPIX_APP_ID
+# doci.mathpix.api_url=https://api.mathpix.com/v3/text
+# doci.mathpix.api_pdf_url=https://api.mathpix.com/v3/pdf

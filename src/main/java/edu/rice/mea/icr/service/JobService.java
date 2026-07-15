@@ -1,0 +1,121 @@
+package edu.rice.mea.icr.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Manages async jobs. Submit returns immediately; processing runs in background
+ * on a thread pool independent of the HTTP session. Job status is in memory
+ * (lost on server restart); outputs are written to the user's directory on disk.
+ */
+@Service
+public class JobService {
+
+    private static final Logger logger = LoggerFactory.getLogger(JobService.class);
+
+    public enum JobStatus { PENDING, RUNNING, COMPLETED, FAILED }
+
+    public static class Job {
+        public final String jobId;
+        public final int userId;
+        public final String serviceName;
+        public String projectName;  // null for upload/uploadSearchablePDF/uploadLayoutJson
+        public volatile JobStatus status = JobStatus.PENDING;
+        public volatile String errorMessage;
+        public volatile List<Map<String, String>> outputFiles = new ArrayList<>();
+        public final Instant createdAt = Instant.now();
+        public volatile Instant completedAt;
+
+        public boolean forceRefresh;
+        public List<String> pipelineServices;
+        public boolean ocrDigitalBorn;
+
+        public Job(String jobId, int userId, String serviceName, String projectName) {
+            this.jobId = jobId;
+            this.userId = userId;
+            this.serviceName = serviceName;
+            this.projectName = (projectName != null && !projectName.isBlank()) ? projectName.trim() : null;
+        }
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("jobId", jobId);
+            m.put("serviceName", serviceName);
+            m.put("projectName", projectName);
+            m.put("status", status.name().toLowerCase());
+            if (errorMessage != null) m.put("error", errorMessage);
+            if (outputFiles != null && !outputFiles.isEmpty()) m.put("files", outputFiles);
+            m.put("createdAt", createdAt.toString());
+            if (completedAt != null) m.put("completedAt", completedAt.toString());
+            return m;
+        }
+    }
+
+    private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+    private final JobFileStaging jobFileStaging;
+    private final AsyncJobExecutor asyncJobExecutor;
+
+    @Autowired
+    public JobService(JobFileStaging jobFileStaging, AsyncJobExecutor asyncJobExecutor) {
+        this.jobFileStaging = jobFileStaging;
+        this.asyncJobExecutor = asyncJobExecutor;
+    }
+
+    public Job getJob(String jobId) {
+        return jobs.get(jobId);
+    }
+
+    public List<Job> listJobsForUser(int userId) {
+        return jobs.values().stream()
+                .filter(j -> j.userId == userId)
+                .sorted((a, b) -> b.createdAt.compareTo(a.createdAt))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * List all jobs (for admin). Jobs are stored in memory; order is reverse chronological (newest first).
+     */
+    public List<Job> listAllJobs() {
+        return new ArrayList<>(jobs.values()).stream()
+                .sorted((a, b) -> b.createdAt.compareTo(a.createdAt))
+                .collect(Collectors.toList());
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files, boolean forceRefresh) {
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, null, false);
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
+                            boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn) {
+        String jobId = UUID.randomUUID().toString();
+        String proj = projectName != null && !projectName.isBlank() ? projectName.trim() : null;
+        Job job = new Job(jobId, userId, serviceName, proj);
+        job.forceRefresh = forceRefresh;
+        job.pipelineServices = pipelineServices;
+        job.ocrDigitalBorn = ocrDigitalBorn;
+        jobs.put(jobId, job);
+
+        JobPayload payload;
+        try {
+            payload = jobFileStaging.stage(userId, jobId, file, files);
+        } catch (IOException e) {
+            logger.error("Failed to stage uploads for job {}", jobId, e);
+            job.status = JobStatus.FAILED;
+            job.errorMessage = "Failed to save uploaded files: " + e.getMessage();
+            job.completedAt = Instant.now();
+            return job;
+        }
+
+        asyncJobExecutor.execute(job, payload);
+        return job;
+    }
+}
