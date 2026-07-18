@@ -44,10 +44,12 @@ public class AsyncJobExecutor {
                     break;
                 case "getSearchablePDF":
                     if (job.projectName != null && !job.projectName.isBlank()) {
-                        String pdfMsg = docService.getSearchablePDFFromLayoutJson(job.projectName, job.userId, job.forceRefresh);
+                        String pdfMsg = docService.getSearchablePDFFromLayoutJson(
+                                job.projectName, job.userId, job.forceRefresh, job.enableFormulas);
                         job.outputFiles = List.of(Map.of("type", "message", "content", pdfMsg != null ? pdfMsg : ""));
                     } else {
-                        Map<String, Object> res = docService.getSearchablePDFFromUpload(files, job.userId, job.forceRefresh);
+                        Map<String, Object> res = docService.getSearchablePDFFromUpload(
+                                files, job.userId, job.forceRefresh, job.enableFormulas);
                         @SuppressWarnings("unchecked")
                         List<Map<String, String>> list = (List<Map<String, String>>) res.get("files");
                         if (list != null) job.outputFiles = list;
@@ -70,10 +72,12 @@ public class AsyncJobExecutor {
                     break;
                 case "taggingPdf":
                     if (job.projectName != null && !job.projectName.isBlank()) {
-                        String tagMsg = docService.taggingPdfFromProject(job.projectName, job.userId, job.forceRefresh);
+                        String tagMsg = docService.taggingPdfFromProject(
+                                job.projectName, job.userId, job.forceRefresh, job.enableFormulas);
                         job.outputFiles = List.of(Map.of("type", "message", "content", tagMsg != null ? tagMsg : ""));
                     } else {
-                        Map<String, Object> tagUp = docService.taggingPdfFromUpload(files, job.userId, job.forceRefresh);
+                        Map<String, Object> tagUp = docService.taggingPdfFromUpload(
+                                files, job.userId, job.forceRefresh, job.enableFormulas);
                         @SuppressWarnings("unchecked")
                         List<Map<String, String>> tagList = (List<Map<String, String>>) tagUp.get("files");
                         if (tagList != null) job.outputFiles = tagList;
@@ -102,10 +106,12 @@ public class AsyncJobExecutor {
                     break;
                 case "getLayoutJson":
                     if (job.projectName != null && !job.projectName.isBlank()) {
-                        String layoutMsg = docLayoutService.getLayoutJson(job.projectName, job.userId);
+                        String layoutMsg = docLayoutService.getLayoutJson(
+                                job.projectName, job.userId, job.enableFormulas);
                         job.outputFiles = List.of(Map.of("type", "message", "content", layoutMsg != null ? layoutMsg : ""));
                     } else {
-                        Map<String, Object> layoutRes = docLayoutService.getLayoutJsonFromUpload(files, job.userId);
+                        Map<String, Object> layoutRes = docLayoutService.getLayoutJsonFromUpload(
+                                files, job.userId, job.enableFormulas);
                         @SuppressWarnings("unchecked")
                         List<Map<String, String>> layoutList = (List<Map<String, String>>) layoutRes.get("files");
                         if (layoutList != null) job.outputFiles = layoutList;
@@ -126,7 +132,8 @@ public class AsyncJobExecutor {
                     break;
                 case "runPipeline":
                     Map<String, Object> pipelineRes = docService.runPipeline(
-                            job.pipelineServices, job.projectName, files, job.ocrDigitalBorn, job.forceRefresh, job.userId);
+                            job.pipelineServices, job.projectName, files,
+                            job.ocrDigitalBorn, job.forceRefresh, job.enableFormulas, job.userId);
                     @SuppressWarnings("unchecked")
                     List<Map<String, String>> pipelineList = (List<Map<String, String>>) pipelineRes.get("files");
                     if (pipelineList != null) job.outputFiles = pipelineList;

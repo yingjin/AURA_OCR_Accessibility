@@ -34,6 +34,7 @@ import com.itextpdf.kernel.pdf.canvas.CanvasArtifact;
 import com.itextpdf.kernel.pdf.canvas.CanvasTag;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
+import com.itextpdf.kernel.pdf.navigation.PdfExplicitDestination;
 import com.itextpdf.kernel.pdf.navigation.PdfStructureDestination;
 import com.itextpdf.kernel.pdf.tagging.PdfNamespace;
 import com.itextpdf.kernel.pdf.tagging.PdfStructElem;
@@ -187,7 +188,7 @@ public final class ITextTaggedPDF {
         for (int idx = 0; idx < paragraphs.size(); idx++) {
             globalParaIdxByObj.put(paragraphs.get(idx), idx);
         }
-        Map<Integer, PdfStructElem> headingStructElems = new HashMap<>();
+        Map<Integer, HeadingBookmark> headingBookmarks = new HashMap<>();
 
         try {
             for (int i = 0; i < pages.size(); i++) {
@@ -570,8 +571,14 @@ public final class ITextTaggedPDF {
                         tagPtr.addTag(new DefaultAccessibilityProperties(cp.role));
                         int globalIdx = globalParaIdxByObj.getOrDefault(cp.paragraph, -1);
                         if (globalIdx >= 0 && isHeadingRole(cp.role)) {
-                            headingStructElems.put(globalIdx,
-                                    pdfDoc.getTagStructureContext().getPointerStructElem(tagPtr));
+                            PdfStructElem structElem =
+                                    pdfDoc.getTagStructureContext().getPointerStructElem(tagPtr);
+                            float[] bb = bboxFromBoundingRegions(
+                                    cp.paragraph.getBoundingRegions(), pageNum, pageWIn, pageHIn);
+                            // FitH top = top edge of heading box (PDF bottom-left coords).
+                            float topPt = bb != null ? bb[1] + bb[3] + 2f : pageH;
+                            headingBookmarks.put(globalIdx,
+                                    new HeadingBookmark(structElem, cp.role, pageNum, topPt));
                         }
                         canvas.openTag(tagPtr.getTagReference());
                         if (ownedF.isEmpty()) {
@@ -624,8 +631,10 @@ public final class ITextTaggedPDF {
 
             // Build PDF outline from heading paragraphs so Acrobat's "Bookmarks"
             // accessibility check passes (mandatory for >20-page documents).
+            // Use page FitH destinations so bookmark clicks navigate in viewers
+            // (structure-only destinations often appear but do not jump).
             try {
-                int outlineCount = buildOutlineFromHeadings(pdfDoc, paragraphs, headingStructElems);
+                int outlineCount = buildOutlineFromHeadings(pdfDoc, paragraphs, headingBookmarks);
                 if (outlineCount > 0) {
                     log.info("Tagged PDF: wrote {} bookmark(s) from headings", outlineCount);
                 } else if (pdfDoc.getNumberOfPages() > 20) {
@@ -690,29 +699,79 @@ public final class ITextTaggedPDF {
     }
 
     /**
-     * Walks {@code paragraphs} in reading order and emits a top-level PDF outline
+     * Heading captured while tagging — enough to build a nested, clickable outline.
+     * {@code topPt} is the FitH Y in PDF user space (bottom-left origin).
+     */
+    private static final class HeadingBookmark {
+        final PdfStructElem structElem;
+        final String role;
+        final int pageNumber;
+        final float topPt;
+
+        HeadingBookmark(PdfStructElem structElem, String role, int pageNumber, float topPt) {
+            this.structElem = structElem;
+            this.role = role;
+            this.pageNumber = pageNumber;
+            this.topPt = topPt;
+        }
+
+        int level() {
+            if (StandardRoles.H1.equals(role)) return 1;
+            if (StandardRoles.H2.equals(role)) return 2;
+            if (StandardRoles.H3.equals(role)) return 3;
+            return 1;
+        }
+    }
+
+    /**
+     * Walks {@code paragraphs} in reading order and emits a nested PDF outline
      * for headings that were tagged during structure-tree construction.
-     * PDF/UA-2 (ISO 14289-2 §8.8) requires outline destinations to be structure
-     * destinations, not page destinations.
+     * <p>
+     * Destinations use page {@code FitH} so bookmarks navigate in Acrobat, Preview,
+     * and browser viewers. Structure destinations alone ({@code PdfStructureDestination})
+     * satisfy PDF/UA-2 §8.8 checks but are often non-clickable in those viewers, so we
+     * set the navigable page destination as {@code /Dest}.
      */
     private static int buildOutlineFromHeadings(PdfDocument pdfDoc,
                                                 List<DocumentParagraph> paragraphs,
-                                                Map<Integer, PdfStructElem> headingStructElems) {
+                                                Map<Integer, HeadingBookmark> headingBookmarks) {
         if (paragraphs == null || paragraphs.isEmpty()) return 0;
-        if (headingStructElems == null || headingStructElems.isEmpty()) return 0;
+        if (headingBookmarks == null || headingBookmarks.isEmpty()) return 0;
         // createNew=true — otherwise getOutlines(false) is null and no outline is ever written.
         com.itextpdf.kernel.pdf.PdfOutline rootOutline = pdfDoc.getOutlines(true);
+        // Nest H2 under H1, H3 under H2, etc.
+        Deque<Integer> levelStack = new ArrayDeque<>();
+        Deque<com.itextpdf.kernel.pdf.PdfOutline> nodeStack = new ArrayDeque<>();
         int count = 0;
         for (int i = 0; i < paragraphs.size(); i++) {
-            PdfStructElem structElem = headingStructElems.get(i);
-            if (structElem == null) continue;
+            HeadingBookmark hb = headingBookmarks.get(i);
+            if (hb == null) continue;
             DocumentParagraph p = paragraphs.get(i);
             String content = p.getContent() != null ? p.getContent().trim() : "";
             if (content.isEmpty()) continue;
             String title = sanitize(content);
             if (title.length() > 200) title = title.substring(0, 200);
-            com.itextpdf.kernel.pdf.PdfOutline child = rootOutline.addOutline(title);
-            child.addDestination(PdfStructureDestination.createFit(structElem));
+
+            int level = hb.level();
+            while (!levelStack.isEmpty() && levelStack.peekLast() >= level) {
+                levelStack.removeLast();
+                nodeStack.removeLast();
+            }
+            com.itextpdf.kernel.pdf.PdfOutline parent =
+                    nodeStack.isEmpty() ? rootOutline : nodeStack.peekLast();
+            com.itextpdf.kernel.pdf.PdfOutline child = parent.addOutline(title);
+
+            // Navigable page destination (primary /Dest).
+            if (hb.pageNumber >= 1 && hb.pageNumber <= pdfDoc.getNumberOfPages()) {
+                PdfPage destPage = pdfDoc.getPage(hb.pageNumber);
+                child.addDestination(PdfExplicitDestination.createFitH(destPage, hb.topPt));
+            } else if (hb.structElem != null) {
+                // Fallback if page index is somehow invalid.
+                child.addDestination(PdfStructureDestination.createFit(hb.structElem));
+            }
+
+            levelStack.addLast(level);
+            nodeStack.addLast(child);
             count++;
         }
         return count;

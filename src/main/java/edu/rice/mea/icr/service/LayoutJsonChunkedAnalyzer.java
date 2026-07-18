@@ -5,7 +5,6 @@ import com.azure.ai.documentintelligence.DocumentIntelligenceClientBuilder;
 import com.azure.ai.documentintelligence.models.AnalyzeDocumentOptions;
 import com.azure.ai.documentintelligence.models.AnalyzeOperationDetails;
 import com.azure.ai.documentintelligence.models.AnalyzeResult;
-import com.azure.ai.documentintelligence.models.DocumentAnalysisFeature;
 import com.azure.core.credential.AzureKeyCredential;
 import com.azure.core.util.BinaryData;
 import com.azure.core.util.polling.SyncPoller;
@@ -28,7 +27,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -114,6 +112,10 @@ public class LayoutJsonChunkedAnalyzer {
      * debugging.  They are not deleted automatically.
      */
     public File analyzeAndMerge(File sourcePdf, File outputFile, int pagesPerChunk) throws IOException {
+        return analyzeAndMerge(sourcePdf, outputFile, pagesPerChunk, false);
+    }
+
+    public File analyzeAndMerge(File sourcePdf, File outputFile, int pagesPerChunk, boolean enableFormulas) throws IOException {
         Objects.requireNonNull(sourcePdf, "sourcePdf");
         Objects.requireNonNull(outputFile, "outputFile");
         if (pagesPerChunk < 1) pagesPerChunk = DEFAULT_PAGES_PER_CHUNK;
@@ -141,7 +143,7 @@ public class LayoutJsonChunkedAnalyzer {
             log.info("ChunkedAnalyze: submitting chunk {}/{} ({} bytes) to Azure",
                     i + 1, chunks.size(), chunkPdf.length());
             try {
-                AnalyzeResult result = analyzeOneChunk(client, chunkPdf);
+                AnalyzeResult result = analyzeOneChunk(client, chunkPdf, enableFormulas);
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 result.toJson(baos);
                 byte[] jsonBytes = baos.toByteArray();
@@ -191,10 +193,10 @@ public class LayoutJsonChunkedAnalyzer {
     }
 
     /** Runs the Azure layout pipeline against a single chunk PDF. */
-    private AnalyzeResult analyzeOneChunk(DocumentIntelligenceClient client, File chunkPdf) {
+    private AnalyzeResult analyzeOneChunk(DocumentIntelligenceClient client, File chunkPdf, boolean enableFormulas) {
         BinaryData body = BinaryData.fromFile(chunkPdf.toPath(), (int) chunkPdf.length());
         AnalyzeDocumentOptions opts = new AnalyzeDocumentOptions(body);
-        opts.setDocumentAnalysisFeatures(Arrays.asList(DocumentAnalysisFeature.FORMULAS));
+        DocLayoutService.applyLayoutFeatures(opts, enableFormulas);
         SyncPoller<AnalyzeOperationDetails, AnalyzeResult> poller =
                 client.beginAnalyzeDocument(LAYOUT_MODEL_ID, opts);
         return poller.getFinalResult();

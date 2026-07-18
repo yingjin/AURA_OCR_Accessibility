@@ -370,10 +370,14 @@ public class DocService {
      * to remove existing OCR layer from PDF inputs before overlaying text from the JSON.
      */
     public String getSearchablePDFFromLayoutJson(String projectName, Integer userId) throws IOException {
-        return getSearchablePDFFromLayoutJson(projectName, userId, false);
+        return getSearchablePDFFromLayoutJson(projectName, userId, false, false);
     }
 
     public String getSearchablePDFFromLayoutJson(String projectName, Integer userId, boolean forceRefresh) throws IOException {
+        return getSearchablePDFFromLayoutJson(projectName, userId, forceRefresh, false);
+    }
+
+    public String getSearchablePDFFromLayoutJson(String projectName, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (baseDir == null || baseDir.isEmpty()) {
             throw new IllegalStateException("doci.baseDIR is not configured in application.properties");
         }
@@ -416,7 +420,8 @@ public class DocService {
             File outputFile = new File(spdfDir + outputName);
             try {
                 logger.info("getSearchablePDFFromLayoutJson: getting layout JSON for {} (layoutDir={})", fileName, layoutJsonDirPath);
-                File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh);
+                File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(
+                        sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, enableFormulas);
                 if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                     logger.warn("getSearchablePDFFromLayoutJson: getOrCreateLayoutJsonForFile returned null for {}", fileName);
                     usageLogService.logUsage(userId, sourceFile.getName(), "failed", sourceFile.length(), projectName, "getSearchablePDF");
@@ -469,10 +474,14 @@ public class DocService {
      * @return Map containing list of processed files with download info
      */
     public Map<String, Object> getSearchablePDFFromUpload(MultipartFile[] files, Integer userId) throws IOException {
-        return getSearchablePDFFromUpload(files, userId, false);
+        return getSearchablePDFFromUpload(files, userId, false, false);
     }
 
     public Map<String, Object> getSearchablePDFFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh) throws IOException {
+        return getSearchablePDFFromUpload(files, userId, forceRefresh, false);
+    }
+
+    public Map<String, Object> getSearchablePDFFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("No files provided");
         }
@@ -510,7 +519,8 @@ public class DocService {
                     fos.write(file.getBytes());
                 }
 
-                File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, null, userId, forceRefresh);
+                File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(
+                        sourceFile, layoutJsonDirPath, null, userId, forceRefresh, enableFormulas);
                 if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                     logger.warn("getSearchablePDFFromUpload: could not get layout JSON for {}", originalFileName);
                     usageLogService.logUsage(userId, originalFileName, "failed", filesize, null, "getSearchablePDF");
@@ -553,10 +563,14 @@ public class DocService {
      * </ol>
      */
     private File resolvePreferredLayoutJsonForSearchablePdf(File sourceFile, String layoutJsonDirPath, String projectName, Integer userId) throws IOException {
-        return resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, projectName, userId, false);
+        return resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, projectName, userId, false, false);
     }
 
     private File resolvePreferredLayoutJsonForSearchablePdf(File sourceFile, String layoutJsonDirPath, String projectName, Integer userId, boolean forceRefresh) throws IOException {
+        return resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, false);
+    }
+
+    private File resolvePreferredLayoutJsonForSearchablePdf(File sourceFile, String layoutJsonDirPath, String projectName, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (sourceFile == null || !sourceFile.isFile()) return null;
         if (layoutJsonDirPath == null) return null;
         File layoutDir = new File(layoutJsonDirPath);
@@ -576,22 +590,22 @@ public class DocService {
                 logger.info("resolveLayoutJson: forceRefresh — deleted cached Azure layout JSON: {}", azureBase.getName());
             }
         }
-        if (!forceRefresh && merged.isFile() && merged.length() > 0) {
+        // Mathpix-merged cache only applies when formulas were requested.
+        if (enableFormulas && !forceRefresh && merged.isFile() && merged.length() > 0) {
             logger.info("resolveLayoutJson: reusing existing Mathpix-merged JSON: {}", merged.getAbsolutePath());
             return merged;
         }
 
         // Step 2 – ensure base Azure layout JSON exists (calls Azure if needed).
-        File base = docLayoutService.getOrCreateLayoutJsonForFile(sourceFile, layoutJsonDirPath, projectName, userId);
+        File base = docLayoutService.getOrCreateLayoutJsonForFile(
+                sourceFile, layoutJsonDirPath, projectName, userId, enableFormulas);
         if (base == null || !base.isFile() || base.length() == 0) {
             logger.warn("resolveLayoutJson: could not obtain base layout JSON for {}", sourceFile.getName());
             return null;
         }
 
-        // Step 3 – try Mathpix formula crop merge (PDFs only; skipped if no formulas or Mathpix unconfigured).
-        // Formulas are cropped into a stacked PDF, sent to Mathpix v3/pdf, and the returned
-        // LaTeX + spoken text are merged back into the layout JSON.
-        if (sourceFile.getName().toLowerCase().endsWith(".pdf")) {
+        // Step 3 – Mathpix formula merge only when formulas are enabled.
+        if (enableFormulas && sourceFile.getName().toLowerCase().endsWith(".pdf")) {
             try {
                 Files.copy(base.toPath(), merged.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 layoutJsonMathpixMergeService.enhanceLayoutJsonWithMathpixViaFormulaCropsIfPossible(
@@ -645,6 +659,12 @@ public class DocService {
     private File resolveLayoutJsonForTagging(File sourceFile, String layoutJsonDirPath,
                                              String projectName, Integer userId,
                                              boolean forceRefresh) throws IOException {
+        return resolveLayoutJsonForTagging(sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, false);
+    }
+
+    private File resolveLayoutJsonForTagging(File sourceFile, String layoutJsonDirPath,
+                                             String projectName, Integer userId,
+                                             boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (sourceFile == null || !sourceFile.isFile()) return null;
         if (layoutJsonDirPath == null) return null;
         File layoutDir = new File(layoutJsonDirPath);
@@ -654,15 +674,22 @@ public class DocService {
 
         String name = sourceFile.getName();
         List<File> candidates = new ArrayList<>();
-        candidates.add(new File(layoutDir, name + ".mathpix-layout.json"));
+        // Prefer Mathpix-merged only when formulas are enabled for this run.
+        if (enableFormulas) {
+            candidates.add(new File(layoutDir, name + ".mathpix-layout.json"));
+        }
         candidates.add(new File(layoutDir, name + ".json"));
         if (name.startsWith("OCRed-")) {
             String stripped = name.substring("OCRed-".length());
-            candidates.add(new File(layoutDir, stripped + ".mathpix-layout.json"));
+            if (enableFormulas) {
+                candidates.add(new File(layoutDir, stripped + ".mathpix-layout.json"));
+            }
             candidates.add(new File(layoutDir, stripped + ".json"));
         } else {
             String prefixed = "OCRed-" + name;
-            candidates.add(new File(layoutDir, prefixed + ".mathpix-layout.json"));
+            if (enableFormulas) {
+                candidates.add(new File(layoutDir, prefixed + ".mathpix-layout.json"));
+            }
             candidates.add(new File(layoutDir, prefixed + ".json"));
         }
 
@@ -682,9 +709,9 @@ public class DocService {
             }
         }
 
-        // No usable cached layout JSON — generate one (Azure + Mathpix) using the
-        // uploaded file as the source.
-        return resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh);
+        // No usable cached layout JSON — generate one (Azure + optional Mathpix).
+        return resolvePreferredLayoutJsonForSearchablePdf(
+                sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, enableFormulas);
     }
 
     /**
@@ -696,6 +723,10 @@ public class DocService {
      * from the layout JSON, so a separate searchable-PDF step is redundant.
      */
     public String taggingPdfFromProject(String projectName, Integer userId, boolean forceRefresh) throws IOException {
+        return taggingPdfFromProject(projectName, userId, forceRefresh, false);
+    }
+
+    public String taggingPdfFromProject(String projectName, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (baseDir == null || baseDir.isEmpty()) {
             throw new IllegalStateException("doci.baseDIR is not configured in application.properties");
         }
@@ -722,7 +753,8 @@ public class DocService {
             // produce "Tagged-OCRed-foo.pdf".
             String taggedName = "Tagged-" + stripOcredPrefix(baseName) + ".pdf";
             try {
-                File layoutJsonFile = resolveLayoutJsonForTagging(sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh);
+                File layoutJsonFile = resolveLayoutJsonForTagging(
+                        sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, enableFormulas);
                 if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                     logger.warn("taggingPdfFromProject: no layout JSON for {}", fileName);
                     usageLogService.logUsage(userId, sourceFile.getName(), "failed", sourceFile.length(), projectName, "taggingPdf");
@@ -764,6 +796,10 @@ public class DocService {
      * redundant re-OCR pass and digital-born PDFs are tagged without OCR.
      */
     public Map<String, Object> taggingPdfFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh) throws IOException {
+        return taggingPdfFromUpload(files, userId, forceRefresh, false);
+    }
+
+    public Map<String, Object> taggingPdfFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("No files provided");
         }
@@ -797,7 +833,8 @@ public class DocService {
                 try (FileOutputStream fos = new FileOutputStream(sourceFile)) {
                     fos.write(file.getBytes());
                 }
-                File layoutJsonFile = resolveLayoutJsonForTagging(sourceFile, layoutJsonDirPath, null, userId, forceRefresh);
+                File layoutJsonFile = resolveLayoutJsonForTagging(
+                        sourceFile, layoutJsonDirPath, null, userId, forceRefresh, enableFormulas);
                 if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                     logger.warn("taggingPdfFromUpload: could not get layout JSON for {}", originalFileName);
                     usageLogService.logUsage(userId, originalFileName, "failed", filesize, null, "taggingPdf");
@@ -990,6 +1027,12 @@ public class DocService {
      */
     public Map<String, Object> runPipeline(List<String> services, String projectName, MultipartFile[] files,
                                            boolean ocrDigitalBorn, boolean forceRefresh, Integer userId) throws IOException {
+        return runPipeline(services, projectName, files, ocrDigitalBorn, forceRefresh, false, userId);
+    }
+
+    public Map<String, Object> runPipeline(List<String> services, String projectName, MultipartFile[] files,
+                                           boolean ocrDigitalBorn, boolean forceRefresh, boolean enableFormulas,
+                                           Integer userId) throws IOException {
         List<String> steps = services == null ? List.of()
                 : PIPELINE_SERVICE_ORDER.stream().filter(services::contains).collect(Collectors.toList());
         if (steps.isEmpty()) {
@@ -1036,8 +1079,8 @@ public class DocService {
 
         String layoutJsonDirPath = rootDirPath + "layoutJson" + File.separator;
         String searchablePdfDirPath = rootDirPath + "searchablePDF" + File.separator;
-        logger.info("runPipeline: steps={}, mode={}, root={}, {} source file(s), ocrDigitalBorn={}, forceRefresh={}",
-                steps, projectMode ? "project" : "upload", rootDirPath, sourceFiles.size(), ocrDigitalBorn, forceRefresh);
+        logger.info("runPipeline: steps={}, mode={}, root={}, {} source file(s), ocrDigitalBorn={}, forceRefresh={}, enableFormulas={}",
+                steps, projectMode ? "project" : "upload", rootDirPath, sourceFiles.size(), ocrDigitalBorn, forceRefresh, enableFormulas);
 
         List<Map<String, String>> results = new ArrayList<>();
         Map<String, Boolean> digitalBornByName = null;
@@ -1082,7 +1125,8 @@ public class DocService {
                     continue;
                 }
                 try {
-                    File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(sourceFile, layoutJsonDirPath, proj, userId, forceRefresh);
+                    File layoutJsonFile = resolvePreferredLayoutJsonForSearchablePdf(
+                            sourceFile, layoutJsonDirPath, proj, userId, forceRefresh, enableFormulas);
                     if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                         usageLogService.logUsage(userId, fileName, "failed", sourceFile.length(), proj, "getSearchablePDF");
                         entry.put("error", "Could not get layout JSON");
@@ -1129,7 +1173,7 @@ public class DocService {
                                 fileName, layoutJsonFile.getName());
                     } else {
                         layoutJsonFile = resolveLayoutJsonForTagging(
-                                sourceFile, layoutJsonDirPath, proj, userId, forceRefresh);
+                                sourceFile, layoutJsonDirPath, proj, userId, forceRefresh, enableFormulas);
                     }
                     if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
                         usageLogService.logUsage(userId, fileName, "failed", sourceFile.length(), proj, "taggingPdf");

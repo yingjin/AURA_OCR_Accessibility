@@ -9,7 +9,7 @@ It ships as:
 
 This repository is intended for researchers, digital library practitioners, and developers who need reproducible document-understanding and accessibility remediation workflows.
 
-> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI) require your own keys—see [Required vs optional services](#required-vs-optional-services).
+> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI) require your own keys—see [Required vs optional services](#required-vs-optional-services). A 2–4 page paper outline is in [`docs/JCDL.md`](docs/JCDL.md).
 
 ---
 
@@ -87,8 +87,8 @@ Storage layout per authenticated user:
 
 | Tool | Version | Notes |
 |------|---------|--------|
-| **Java** | 17+ | Required to build/run the backend |
-| **Maven** | 3.8+ | `mvn` on your `PATH` (`./mvnw` is referenced by some scripts if you add a wrapper later) |
+| **Java** | 17 | Required to build/run the backend (set `JAVA_HOME` to JDK 17) |
+| **Maven** | 3.8+ | Use `./mvnw` from the repo root (no global Maven install needed) |
 | **Node.js** | 18+ (LTS) | Frontend only |
 | **npm** | 9+ | Comes with Node |
 | **PostgreSQL** | 14+ | Auth, service grants, usage log, optional Load-to-DB |
@@ -97,15 +97,17 @@ Storage layout per authenticated user:
 macOS (Homebrew) example:
 
 ```bash
-brew install openjdk@17 maven postgresql@16 node
+brew install openjdk@17 postgresql@16 node
+# Optional: also install a system Maven; otherwise use ./mvnw
 brew services start postgresql@16
+export JAVA_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || echo /opt/homebrew/opt/openjdk@17)"
 ```
 
 Confirm:
 
 ```bash
-java -version    # 17+
-mvn -v
+java -version    # 17
+./mvnw -v        # Apache Maven via wrapper
 node -v
 psql --version
 ```
@@ -150,7 +152,7 @@ psql -U pcast -d pcast -f src/main/resources/Database/SeedUsers.sql
 # Seed user: icrtest / password  (change after first login in production)
 
 # 4. Backend
-mvn spring-boot:run
+./mvnw spring-boot:run
 # → http://localhost:8081
 
 # 5. Frontend (new terminal)
@@ -197,7 +199,7 @@ Optional Mathpix / OpenAI (see the example files for full keys).
 ```bash
 cp src/main/resources/application.properties.local.example \
    src/main/resources/application.properties.local
-mvn spring-boot:run \
+./mvnw spring-boot:run \
   -Dspring.config.additional-location=file:./src/main/resources/application.properties.local
 ```
 
@@ -239,10 +241,12 @@ Create additional admins with [`bin/createAdmin.sh`](bin/createAdmin.sh) after t
 From the repository root:
 
 ```bash
-mvn spring-boot:run
+./mvnw spring-boot:run
 ```
 
 Default URL: `http://localhost:8081`.
+
+If you prefer a local Maven install, `mvn spring-boot:run` works the same.
 
 ### Frontend
 
@@ -346,7 +350,7 @@ Health of the stack: reach `http://localhost:8081` and `http://localhost:5173`, 
 | OCR / layout fails | Azure `doci.endpoint` / `doci.key`; network to Azure |
 | Empty Services list | `doci.ui.display-services` and `user_service_access` grants |
 | Frontend shows stale UI | `cd frontend && rm -rf node_modules/.vite && npm run dev`, hard-refresh browser |
-| `createAdmin.sh` fails | Install Maven; run from repo root; config present |
+| `createAdmin.sh` fails | Run from repo root with `./mvnw` present (or install Maven); config present |
 | Permission / path errors | Writable `doci.baseDIR`; no `..` in project names |
 
 More frontend tips: [`frontend/README.md`](frontend/README.md).

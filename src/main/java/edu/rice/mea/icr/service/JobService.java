@@ -38,6 +38,8 @@ public class JobService {
         public boolean forceRefresh;
         public List<String> pipelineServices;
         public boolean ocrDigitalBorn;
+        /** When true, Azure prebuilt-layout is called with DocumentAnalysisFeature.FORMULAS. */
+        public boolean enableFormulas;
 
         public Job(String jobId, int userId, String serviceName, String projectName) {
             this.jobId = jobId;
@@ -91,17 +93,23 @@ public class JobService {
     }
 
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files, boolean forceRefresh) {
-        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, null, false);
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, null, false, false);
     }
 
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
                             boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn) {
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices, ocrDigitalBorn, false);
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
+                            boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas) {
         String jobId = UUID.randomUUID().toString();
         String proj = projectName != null && !projectName.isBlank() ? projectName.trim() : null;
         Job job = new Job(jobId, userId, serviceName, proj);
         job.forceRefresh = forceRefresh;
         job.pipelineServices = pipelineServices;
         job.ocrDigitalBorn = ocrDigitalBorn;
+        job.enableFormulas = enableFormulas;
         jobs.put(jobId, job);
 
         JobPayload payload;

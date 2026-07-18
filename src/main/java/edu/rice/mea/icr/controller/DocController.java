@@ -144,10 +144,11 @@ public class DocController {
     @PreAuthorize("hasAuthority('SERVICE_getLayoutJson')")
     public ResponseEntity<?> getLayoutJson(
             @RequestParam("project") String projectName,
+            @RequestParam(value = "enableFormulas", required = false, defaultValue = "false") boolean enableFormulas,
             @AuthenticationPrincipal IcrUserDetails user) {
         try {
             Integer userId = user != null ? user.getUserId() : null;
-            String returnMessage = docLayoutService.getLayoutJson(projectName, userId);
+            String returnMessage = docLayoutService.getLayoutJson(projectName, userId, enableFormulas);
             return ResponseEntity.ok(returnMessage);
         } catch (Exception e) {
             logger.error("getLayoutJson failed for project={}", projectName, e);
@@ -188,13 +189,14 @@ public class DocController {
     @PreAuthorize("hasAuthority('SERVICE_getLayoutJson')")
     public ResponseEntity<?> uploadLayoutJson(
             @RequestParam("files") MultipartFile[] files,
+            @RequestParam(value = "enableFormulas", required = false, defaultValue = "false") boolean enableFormulas,
             @AuthenticationPrincipal IcrUserDetails user) {
         if (files == null || files.length == 0) {
             return ResponseEntity.badRequest().body(Map.of("error", "Please select at least one file to upload."));
         }
         try {
             Integer userId = user != null ? user.getUserId() : null;
-            Map<String, Object> result = docLayoutService.getLayoutJsonFromUpload(files, userId);
+            Map<String, Object> result = docLayoutService.getLayoutJsonFromUpload(files, userId, enableFormulas);
             return ResponseEntity.ok(result);
         } catch (Exception e) {
             logger.error("uploadLayoutJson failed", e);

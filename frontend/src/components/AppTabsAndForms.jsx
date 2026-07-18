@@ -542,6 +542,7 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
   const [pipelineSteps, setPipelineSteps] = useState(() => ({ ...DEFAULT_PIPELINE_STEPS }));
   const [ocrDigitalBorn, setOcrDigitalBorn] = useState(false);
   const [forceRefresh, setForceRefresh] = useState(false);
+  const [enableFormulas, setEnableFormulas] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState('');
   const userServices = Array.isArray(user?.services) ? user.services : null;
@@ -659,6 +660,9 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
           }
         }
         if (forceRefresh) form.append('forceRefresh', 'true');
+        if (enableFormulas && (selected.id === 'getLayoutJson' || selected.id === 'getSearchablePDF' || selected.id === 'taggingPdf' || selected.id === 'runPipeline')) {
+          form.append('enableFormulas', 'true');
+        }
         const res = await fetch('/api/jobs/submit', { method: 'POST', body: form, credentials: 'include' });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -718,7 +722,7 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
     <div className="card form-card">
       <p className="form-intro">Choose a service and provide required information. Click Run to submit the job.</p>
       <form onSubmit={handleSubmit}>
-        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
+        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); setEnableFormulas(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
         {serviceId === 'getAzureSearchablePDF' && <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>How it works:</strong> For PDFs, the app removes the existing content (including any text layer and tags) and rebuilds the pages as images, then sends that to Azure to add a single new OCR layer. This avoids duplicate or repeating text. Image files (PNG, TIFF, JPEG) are sent as-is. Note: tagging and alternate text from the original PDF are not preserved in the output.</div>}
         {serviceId === 'runPipeline' && (
           <>
@@ -840,6 +844,20 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                     </td>
                     <td className="mode-options-label">
                       <label htmlFor="pipelineForceRefresh">Force refresh — delete cached layout JSON and regenerate outputs</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="pipelineEnableFormulas"
+                        checked={enableFormulas}
+                        onChange={(e) => setEnableFormulas(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pipelineEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
                     </td>
                   </tr>
                 </tbody>
@@ -984,6 +1002,27 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                 </label>
               </div>
             )}
+            <div className="form-row mode-options-row">
+              <span className="label-span">Options</span>
+              <table className="mode-options-table">
+                <tbody>
+                  <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="layoutJsonEnableFormulas"
+                        checked={enableFormulas}
+                        onChange={(e) => setEnableFormulas(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="layoutJsonEnableFormulas">Enable formulas — Azure layout formula feature (off by default; use Force refresh when changing)</label>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}>
               <strong>Output:</strong> Azure layout JSON for each file, saved under <code>layoutJson/</code> (upload mode: your user folder; project mode: <code>projects/&lt;name&gt;/layoutJson/</code>).
             </div>
@@ -1120,6 +1159,20 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                       <label htmlFor="auraSearchablePdfForceRefresh">Force refresh — delete cached layout JSON and regenerate from Azure</label>
                     </td>
                   </tr>
+                  <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="auraSearchablePdfEnableFormulas"
+                        checked={enableFormulas}
+                        onChange={(e) => setEnableFormulas(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="auraSearchablePdfEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -1198,6 +1251,20 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                     </td>
                     <td className="mode-options-label">
                       <label htmlFor="taggingForceRefresh">Force refresh — delete cached layout JSON and regenerate from Azure</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="taggingEnableFormulas"
+                        checked={enableFormulas}
+                        onChange={(e) => setEnableFormulas(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="taggingEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
                     </td>
                   </tr>
                 </tbody>

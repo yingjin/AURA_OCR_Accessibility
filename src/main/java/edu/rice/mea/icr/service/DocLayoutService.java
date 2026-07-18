@@ -83,10 +83,25 @@ public class DocLayoutService {
     }
 
     /**
+     * Optionally enables Azure Document Intelligence formula extraction on layout analyze.
+     * When {@code enableFormulas} is false, no special features are requested (formulas off).
+     */
+    static void applyLayoutFeatures(AnalyzeDocumentOptions options, boolean enableFormulas) {
+        if (options == null) return;
+        if (enableFormulas) {
+            options.setDocumentAnalysisFeatures(Arrays.asList(DocumentAnalysisFeature.FORMULAS));
+        }
+    }
+
+    /**
      * Analyzes all documents in the project folder with the layout model and writes
      * each result to a JSON file under username/projectname/layoutJson/. Skips files that already have layout JSON.
      */
     public String getLayoutJson(String projectName, Integer userId) throws IOException {
+        return getLayoutJson(projectName, userId, false);
+    }
+
+    public String getLayoutJson(String projectName, Integer userId, boolean enableFormulas) throws IOException {
         if (baseDir == null || baseDir.isEmpty()) {
             throw new IllegalStateException("doci.baseDIR is not configured in application.properties");
         }
@@ -127,10 +142,7 @@ public class DocLayoutService {
             Path filePath = file.toPath();
             BinaryData documentData = BinaryData.fromFile(filePath, (int) file.length());
             AnalyzeDocumentOptions options = new AnalyzeDocumentOptions(documentData);
-            // Enable formula extraction (and tables are included in layout by default)
-            options.setDocumentAnalysisFeatures(Arrays.asList(
-                    DocumentAnalysisFeature.FORMULAS
-            ));
+            applyLayoutFeatures(options, enableFormulas);
 
             final String outPath = layoutJsonDir + layoutJsonFileName;
             final long filesize = file.length();
@@ -178,9 +190,13 @@ public class DocLayoutService {
      * @return the layout JSON file (existing or newly created), or null if fetch failed
      */
     public File getOrCreateLayoutJsonForUploadedFile(File sourceFile, Integer userId) throws IOException {
+        return getOrCreateLayoutJsonForUploadedFile(sourceFile, userId, false);
+    }
+
+    public File getOrCreateLayoutJsonForUploadedFile(File sourceFile, Integer userId, boolean enableFormulas) throws IOException {
         String userDir = getUserDir(userId);
         String layoutJsonDirPath = userDir + LAYOUT_JSON_DIR + File.separator;
-        return getOrCreateLayoutJsonForFile(sourceFile, layoutJsonDirPath, null, userId);
+        return getOrCreateLayoutJsonForFile(sourceFile, layoutJsonDirPath, null, userId, enableFormulas);
     }
 
     /**
@@ -199,6 +215,11 @@ public class DocLayoutService {
      * @return the layout JSON file (existing or newly created), or null if fetch failed
      */
     public File getOrCreateLayoutJsonForFile(File sourceFile, String layoutJsonDirPath, String projectName, Integer userId) throws IOException {
+        return getOrCreateLayoutJsonForFile(sourceFile, layoutJsonDirPath, projectName, userId, false);
+    }
+
+    public File getOrCreateLayoutJsonForFile(File sourceFile, String layoutJsonDirPath, String projectName, Integer userId,
+                                             boolean enableFormulas) throws IOException {
         logger.info("getOrCreateLayoutJsonForFile: sourceFile={}, layoutJsonDirPath={}", sourceFile != null ? sourceFile.getAbsolutePath() : null, layoutJsonDirPath);
         if (sourceFile == null || !sourceFile.exists()) {
             logger.warn("getOrCreateLayoutJsonForFile: sourceFile is null or does not exist");
@@ -241,7 +262,7 @@ public class DocLayoutService {
                     int pagesPerChunk = LayoutJsonChunkedAnalyzer.pagesPerChunkFor(sourceFile, pageCount);
                     logger.info("getOrCreateLayoutJsonForFile: {} has {} pages, {} bytes; using chunked analyzer ({} pages/chunk)",
                             fileName, pageCount, filesize, pagesPerChunk);
-                    chunkedAnalyzer.analyzeAndMerge(sourceFile, layoutFile, pagesPerChunk);
+                    chunkedAnalyzer.analyzeAndMerge(sourceFile, layoutFile, pagesPerChunk, enableFormulas);
                     usageLogService.logUsage(userId, fileName, "completed", filesize, projectName, "getLayoutJson");
                     return layoutFile;
                 }
@@ -249,7 +270,7 @@ public class DocLayoutService {
 
             BinaryData documentData = BinaryData.fromFile(sourceFile.toPath(), (int) filesize);
             AnalyzeDocumentOptions options = new AnalyzeDocumentOptions(documentData);
-            options.setDocumentAnalysisFeatures(Arrays.asList(DocumentAnalysisFeature.FORMULAS));
+            applyLayoutFeatures(options, enableFormulas);
 
             DocumentIntelligenceClient client = new DocumentIntelligenceClientBuilder()
                     .credential(new AzureKeyCredential(key))
@@ -277,6 +298,10 @@ public class DocLayoutService {
      * Saves original files under username/ and results under username/layoutJson/.
      */
     public Map<String, Object> getLayoutJsonFromUpload(MultipartFile[] files, Integer userId) throws IOException {
+        return getLayoutJsonFromUpload(files, userId, false);
+    }
+
+    public Map<String, Object> getLayoutJsonFromUpload(MultipartFile[] files, Integer userId, boolean enableFormulas) throws IOException {
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("No files provided");
         }
@@ -309,7 +334,7 @@ public class DocLayoutService {
                 byte[] bytes = file.getBytes();
                 BinaryData documentData = BinaryData.fromBytes(bytes);
                 AnalyzeDocumentOptions options = new AnalyzeDocumentOptions(documentData);
-                options.setDocumentAnalysisFeatures(Arrays.asList(DocumentAnalysisFeature.FORMULAS));
+                applyLayoutFeatures(options, enableFormulas);
 
                 SyncPoller<AnalyzeOperationDetails, AnalyzeResult> poller =
                         client.beginAnalyzeDocument(LAYOUT_MODEL_ID, options);
@@ -438,12 +463,13 @@ public class DocLayoutService {
             clearCachedLayoutJsonForEnhance(sourceFile, layoutDir);
         }
 
-        // Ensure base Azure layout JSON exists.
+        // Ensure base Azure layout JSON exists (Mathpix enhance always requests formulas).
         File layoutJsonFile = getOrCreateLayoutJsonForFile(
                 sourceFile,
                 layoutDir.getAbsolutePath() + File.separator,
                 projectName,
-                userId
+                userId,
+                true
         );
         if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
             result.put("error", "Could not create base layout JSON");
