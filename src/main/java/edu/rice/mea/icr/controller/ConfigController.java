@@ -2,6 +2,7 @@ package edu.rice.mea.icr.controller;
 
 import edu.rice.mea.icr.service.AuraServiceCatalog;
 import edu.rice.mea.icr.service.DocIntelligenceProperties;
+import edu.rice.mea.icr.service.FigureAltTextService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,9 +21,11 @@ import java.util.Map;
 public class ConfigController {
 
     private final DocIntelligenceProperties properties;
+    private final FigureAltTextService figureAltTextService;
 
-    public ConfigController(DocIntelligenceProperties properties) {
+    public ConfigController(DocIntelligenceProperties properties, FigureAltTextService figureAltTextService) {
         this.properties = properties;
+        this.figureAltTextService = figureAltTextService;
     }
 
     /**
@@ -46,6 +49,19 @@ public class ConfigController {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("allServices", all);
         body.put("displayServices", displayIds);
+        return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Vision LLM providers available for figure alt text (OpenAI / Gemini / Claude).
+     * Does not expose API keys — only whether each provider is configured and suggested models.
+     */
+    @GetMapping("/alt-text")
+    public ResponseEntity<Map<String, Object>> altText() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("defaultProvider", figureAltTextService.defaultProviderId());
+        body.put("anyConfigured", figureAltTextService.anyConfigured());
+        body.put("providers", figureAltTextService.listProvidersForUi());
         return ResponseEntity.ok(body);
     }
 }

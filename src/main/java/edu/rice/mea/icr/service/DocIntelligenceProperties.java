@@ -12,11 +12,37 @@ public class DocIntelligenceProperties {
     /** Mathpix API: app_key (required). Optional app_id if Mathpix requires both. */
     private Mathpix mathpix = new Mathpix();
 
-    /** OpenAI API: api_key (required for figure alt-text generation). */
+    /** OpenAI API (optional — figure alt text). */
     private OpenAi openai = new OpenAi();
+
+    /** Google Gemini API (optional — figure alt text). */
+    private Gemini gemini = new Gemini();
+
+    /** Anthropic Claude API (optional — figure alt text). */
+    private Claude claude = new Claude();
+
+    /** Figure alt-text defaults (provider selection, debug). */
+    private AltText alttext = new AltText();
 
     /** UI: which services appear in the Services tab (empty = all non-legacy services). */
     private Ui ui = new Ui();
+
+    public static class AltText {
+        /** Default provider id when the UI does not specify one: openai | gemini | claude */
+        private String defaultProvider = "openai";
+        /** Write figureAltText/* debug sidecars (applies to all providers). Default off. */
+        private boolean debug = false;
+
+        public String getDefaultProvider() { return defaultProvider; }
+        public void setDefaultProvider(String defaultProvider) {
+            this.defaultProvider = defaultProvider != null ? defaultProvider.trim() : "openai";
+        }
+        public boolean isDebug() { return debug; }
+        public void setDebug(boolean debug) { this.debug = debug; }
+    }
+
+    public AltText getAlttext() { return alttext; }
+    public void setAlttext(AltText alttext) { this.alttext = alttext != null ? alttext : new AltText(); }
 
     public static class Ui {
         /**
@@ -58,7 +84,7 @@ public class DocIntelligenceProperties {
         private String apiUrl = "https://api.openai.com/v1/chat/completions";
         /** Vision-capable model. */
         private String model = "gpt-4o-mini";
-        /** Whether to write debug artifacts (prompt, raw response, crop) to disk. Default off. */
+        /** @deprecated use {@code doci.alttext.debug}; kept for backward compatibility. */
         private boolean debug = false;
         /** Retries for 429 / transient 5xx (alt-text batch jobs hit TPM limits). */
         private int maxRetries = 8;
@@ -79,11 +105,65 @@ public class DocIntelligenceProperties {
         public void setMinIntervalMs(long minIntervalMs) { this.minIntervalMs = minIntervalMs; }
     }
 
+    public static class Gemini {
+        private String apiKey;
+        /**
+         * Base URL for generateContent; model id is appended as
+         * {@code {apiUrl}/{model}:generateContent}.
+         */
+        private String apiUrl = "https://generativelanguage.googleapis.com/v1beta/models";
+        private String model = "gemini-2.0-flash";
+        private int maxRetries = 8;
+        private long minIntervalMs = 400;
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getApiUrl() { return apiUrl; }
+        public void setApiUrl(String apiUrl) { this.apiUrl = apiUrl; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public int getMaxRetries() { return maxRetries; }
+        public void setMaxRetries(int maxRetries) { this.maxRetries = maxRetries; }
+        public long getMinIntervalMs() { return minIntervalMs; }
+        public void setMinIntervalMs(long minIntervalMs) { this.minIntervalMs = minIntervalMs; }
+    }
+
+    public static class Claude {
+        private String apiKey;
+        private String apiUrl = "https://api.anthropic.com/v1/messages";
+        private String model = "claude-sonnet-4-20250514";
+        private String apiVersion = "2023-06-01";
+        private int maxTokens = 1024;
+        private int maxRetries = 8;
+        private long minIntervalMs = 400;
+
+        public String getApiKey() { return apiKey; }
+        public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+        public String getApiUrl() { return apiUrl; }
+        public void setApiUrl(String apiUrl) { this.apiUrl = apiUrl; }
+        public String getModel() { return model; }
+        public void setModel(String model) { this.model = model; }
+        public String getApiVersion() { return apiVersion; }
+        public void setApiVersion(String apiVersion) { this.apiVersion = apiVersion; }
+        public int getMaxTokens() { return maxTokens; }
+        public void setMaxTokens(int maxTokens) { this.maxTokens = maxTokens; }
+        public int getMaxRetries() { return maxRetries; }
+        public void setMaxRetries(int maxRetries) { this.maxRetries = maxRetries; }
+        public long getMinIntervalMs() { return minIntervalMs; }
+        public void setMinIntervalMs(long minIntervalMs) { this.minIntervalMs = minIntervalMs; }
+    }
+
     public Mathpix getMathpix() { return mathpix; }
     public void setMathpix(Mathpix mathpix) { this.mathpix = mathpix; }
 
     public OpenAi getOpenai() { return openai; }
     public void setOpenai(OpenAi openai) { this.openai = openai; }
+
+    public Gemini getGemini() { return gemini; }
+    public void setGemini(Gemini gemini) { this.gemini = gemini != null ? gemini : new Gemini(); }
+
+    public Claude getClaude() { return claude; }
+    public void setClaude(Claude claude) { this.claude = claude != null ? claude : new Claude(); }
 
     private String url;
     private String username;

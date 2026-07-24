@@ -168,8 +168,10 @@ public class LayoutJsonMathpixMergeService {
         buildAndBackfillAzureIdIndex(analyze);
 
         File cropPdf = ExtractFormulaCropsFromLayoutJson.generate(layoutJsonFile);
-
-        MathpixJsonLoadResult mathpixLoad = loadOrCreateMathpixJsonForAllPages(cropPdf, layoutJsonDirectory);
+        // Cache crop Mathpix JSON next to the crop PDF (formulaCrops/), not in layoutJson/,
+        // so Layout Visualization keeps listing only document layout JSON.
+        File cropCacheDir = cropPdf.getParentFile() != null ? cropPdf.getParentFile() : layoutJsonDirectory;
+        MathpixJsonLoadResult mathpixLoad = loadOrCreateMathpixJsonForAllPages(cropPdf, cropCacheDir);
         if (mathpixLoad.usedExisting) {
             report.existingMathpixJsonPages = 1;
         } else {

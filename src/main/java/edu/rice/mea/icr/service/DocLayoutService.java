@@ -10,6 +10,7 @@ import com.azure.core.credential.AzureKeyCredential;
 import com.azure.core.util.BinaryData;
 import com.azure.core.util.polling.SyncPoller;
 import edu.rice.mea.icr.auth.UserAuthRepository;
+import edu.rice.mea.icr.pdfDoc.ExtractFormulaCropsFromLayoutJson;
 import edu.rice.mea.icr.vision.DocIntelligence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -490,7 +491,7 @@ public class DocLayoutService {
 
         result.put("fileName", enhanced.getName());
         result.put("filePath", enhanced.getAbsolutePath());
-        // Mathpix intermediate JSON is cached to layoutJson/ by LayoutJsonMathpixMergeService as <cropPdfBase>_all.mathpix.json
+        // Mathpix intermediate JSON for formula crops is cached under formulaCrops/ as <cropPdfBase>_all.mathpix.json
         return result;
     }
 
@@ -502,7 +503,7 @@ public class DocLayoutService {
         return sourceFileName + ".mathpix-layout.json";
     }
 
-    /** Delete cached Azure/enhanced/Mathpix JSON so enhance runs from scratch. */
+    /** Delete cached Azure/enhanced/Mathpix JSON and formula-crop intermediates so enhance runs from scratch. */
     private void clearCachedLayoutJsonForEnhance(File sourceFile, File layoutDir) throws IOException {
         if (sourceFile == null || layoutDir == null || !layoutDir.isDirectory()) return;
         String fileName = sourceFile.getName();
@@ -520,12 +521,34 @@ public class DocLayoutService {
             int dot = base.lastIndexOf('.');
             if (dot > 0) base = base.substring(0, dot);
             String cropPrefix = base + "_formula_";
-            File[] cropFiles = parentDir.listFiles((d, n) -> n != null && n.startsWith(cropPrefix));
-            if (cropFiles != null) {
-                for (File f : cropFiles) {
-                    deleteIfExists(f);
-                }
-            }
+            // New location: formulaCrops/
+            File cropsDir = new File(parentDir, ExtractFormulaCropsFromLayoutJson.FORMULA_CROPS_DIR);
+            deleteFilesWithPrefix(cropsDir, cropPrefix);
+            // Legacy: crops previously written next to the source PDF
+            deleteFilesWithPrefix(parentDir, cropPrefix);
+            // Mathpix Word docs (source PDF and crop PDFs)
+            File docsDir = new File(parentDir, MathpixService.MATHPIX_DOCS_DIR);
+            deleteFilesWithPrefix(docsDir, base + "_");
+            deleteFilesWithPrefix(docsDir, cropPrefix);
+            // Legacy: docx previously written into layoutJson/
+            deleteFilesWithPrefix(layoutDir, base + "_", ".docx");
+            deleteFilesWithPrefix(layoutDir, cropPrefix, ".docx");
+        }
+    }
+
+    private void deleteFilesWithPrefix(File dir, String prefix) throws IOException {
+        deleteFilesWithPrefix(dir, prefix, null);
+    }
+
+    private void deleteFilesWithPrefix(File dir, String prefix, String requiredSuffix) throws IOException {
+        if (dir == null || !dir.isDirectory() || prefix == null) return;
+        File[] files = dir.listFiles((d, n) -> {
+            if (n == null || !n.startsWith(prefix)) return false;
+            return requiredSuffix == null || n.toLowerCase().endsWith(requiredSuffix.toLowerCase());
+        });
+        if (files == null) return;
+        for (File f : files) {
+            deleteIfExists(f);
         }
     }
 

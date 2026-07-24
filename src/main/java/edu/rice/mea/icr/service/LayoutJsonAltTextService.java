@@ -23,58 +23,70 @@ import java.util.Objects;
 /**
  * Pipeline that, before tagging:
  *   1. parses figures from the Azure layout JSON,
- *   2. assembles a context bundle for each figure (caption, section, refs, adjacency),
+ *   2. assembles a context bundle for each figure,
  *   3. crops the figure region from the source PDF,
- *   4. asks OpenAI to generate accessible alt text,
- *   5. writes the alt text back into the figure's node in the layout JSON
- *      (under {@code altText} / {@code extendedAltText} / {@code figureType} /
- *      {@code altTextConfidence}).
- *
- * The original layout JSON is backed up to {@code layoutJson/dump/} before
- * mutation, mirroring {@link LayoutJsonMathpixMergeService}.
+ *   4. asks a configured vision LLM (OpenAI / Gemini / Claude) for alt text,
+ *   5. writes the alt text back into the figure node in the layout JSON.
  */
 @Service
 public class LayoutJsonAltTextService {
 
     private static final Logger log = LoggerFactory.getLogger(LayoutJsonAltTextService.class);
 
-    private final OpenAiAltTextService openAiAltTextService;
+    private final FigureAltTextService figureAltTextService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public LayoutJsonAltTextService(OpenAiAltTextService openAiAltTextService) {
-        this.openAiAltTextService = Objects.requireNonNull(openAiAltTextService);
+    public LayoutJsonAltTextService(FigureAltTextService figureAltTextService) {
+        this.figureAltTextService = Objects.requireNonNull(figureAltTextService);
     }
 
-    /**
-     * If OpenAI is configured and the layout JSON has any figures, generates
-     * alt text for each and writes it back into the same JSON file.
-     *
-     * Skips silently when:
-     *   - the source isn't a PDF,
-     *   - the OpenAI key isn't configured,
-     *   - or the layout JSON has no figures.
-     *
-     * Already-annotated figures (an existing non-blank {@code altText}) are
-     * left alone so re-runs don't burn API calls, unless {@code forceRefresh}
-     * is true.
-     */
     public AltTextReport enhanceLayoutJsonWithAltTextIfPossible(File sourcePdf,
                                                                 File layoutJsonFile,
                                                                 File layoutJsonDirectory) throws IOException {
-        return enhanceLayoutJsonWithAltTextIfPossible(sourcePdf, layoutJsonFile, layoutJsonDirectory, false);
+        return enhanceLayoutJsonWithAltTextIfPossible(
+                sourcePdf, layoutJsonFile, layoutJsonDirectory, false, false, null, null);
     }
 
     public AltTextReport enhanceLayoutJsonWithAltTextIfPossible(File sourcePdf,
                                                                 File layoutJsonFile,
                                                                 File layoutJsonDirectory,
                                                                 boolean forceRefresh) throws IOException {
+        // Legacy callers: only run when some provider is configured (previous OpenAI auto-run behavior).
+        return enhanceLayoutJsonWithAltTextIfPossible(
+                sourcePdf, layoutJsonFile, layoutJsonDirectory, forceRefresh,
+                figureAltTextService.anyConfigured(), null, null);
+    }
+
+    /**
+     * @param enableAltText when false, skips generation entirely
+     * @param providerId    openai | gemini | claude (null → configured default)
+     * @param modelOverride optional model id override (null → provider default)
+     */
+    public AltTextReport enhanceLayoutJsonWithAltTextIfPossible(File sourcePdf,
+                                                                File layoutJsonFile,
+                                                                File layoutJsonDirectory,
+                                                                boolean forceRefresh,
+                                                                boolean enableAltText,
+                                                                String providerId,
+                                                                String modelOverride) throws IOException {
         AltTextReport report = new AltTextReport();
-        if (sourcePdf == null || layoutJsonFile == null || !layoutJsonFile.isFile()) return report;
-        if (!sourcePdf.getName().toLowerCase().endsWith(".pdf")) return report;
-        if (!openAiAltTextService.isConfigured()) {
-            log.info("OpenAI API key not configured; skipping alt-text generation for {}", layoutJsonFile.getName());
+        if (!enableAltText) {
+            log.debug("Alt-text: skipped (enableAltText=false) for {}",
+                    layoutJsonFile != null ? layoutJsonFile.getName() : null);
             return report;
         }
+        if (sourcePdf == null || layoutJsonFile == null || !layoutJsonFile.isFile()) return report;
+        if (!sourcePdf.getName().toLowerCase().endsWith(".pdf")) return report;
+
+        FigureAltTextProvider provider = figureAltTextService.getProvider(providerId);
+        if (provider == null || !provider.isConfigured()) {
+            log.info("Alt-text: provider '{}' is not configured; skipping for {}",
+                    providerId, layoutJsonFile.getName());
+            return report;
+        }
+        report.provider = provider.id();
+        report.model = (modelOverride != null && !modelOverride.isBlank())
+                ? modelOverride.trim() : provider.defaultModel();
 
         ObjectNode root = (ObjectNode) objectMapper.readTree(layoutJsonFile);
         ObjectNode analyze = analyzeResultObject(root);
@@ -94,6 +106,8 @@ public class LayoutJsonAltTextService {
                     fig.remove("figureType");
                     fig.remove("altTextUncertainty");
                     fig.remove("altTextConfidence");
+                    fig.remove("altTextProvider");
+                    fig.remove("altTextModel");
                 }
             }
             log.info("Alt-text: forceRefresh — cleared existing alt annotations for {}",
@@ -104,23 +118,19 @@ public class LayoutJsonAltTextService {
         if (contexts.isEmpty()) return report;
         report.totalFigures = contexts.size();
 
-        log.info("Alt-text: starting for {} ({} figure(s) in layout JSON{})",
-                layoutJsonFile.getName(), contexts.size(),
+        log.info("Alt-text: starting for {} ({} figure(s), provider={}, model={}{})",
+                layoutJsonFile.getName(), contexts.size(), report.provider, report.model,
                 forceRefresh ? ", forceRefresh" : "");
         long t0 = System.currentTimeMillis();
 
         backupOriginalLayoutJson(layoutJsonFile, layoutJsonDirectory);
-        // Sidecar crops/prompts/responses only when doci.openai.debug=true (default off).
-        Path debugDir = openAiAltTextService.isDebug()
+        Path debugDir = provider.isDebug()
                 ? layoutJsonDirectory.toPath().resolve("figureAltText")
                 : null;
 
-        // Process figures in page order so FigureCropExtractor keeps one page raster at a time.
         contexts.sort(Comparator.comparingInt((FigureContextExtractor.FigureContext c) -> c.pageNumber)
                 .thenComparingInt(c -> c.arrayIndex));
 
-        // Open the PDF once and reuse rendered pages across figures — without this,
-        // a 100-figure document re-loads + re-rasterises the same page dozens of times.
         try (FigureCropExtractor.Session cropSession = FigureCropExtractor.open(sourcePdf)) {
             if (cropSession == null) {
                 log.warn("Alt-text: could not open source PDF {}; aborting alt-text step",
@@ -137,7 +147,6 @@ public class LayoutJsonAltTextService {
                     continue;
                 }
 
-                // Skip figures that already have an alt-text annotation
                 if (hasNonBlankString(figNode, "altText")) {
                     report.skippedExisting++;
                     continue;
@@ -154,8 +163,8 @@ public class LayoutJsonAltTextService {
                         continue;
                     }
                     FigureContextExtractor.FigureContext namedCtx = withId(ctx, safeId);
-                    OpenAiAltTextService.AltTextResult result =
-                            openAiAltTextService.generateForFigure(namedCtx, crop, debugDir);
+                    FigureAltTextResult result =
+                            provider.generateForFigure(namedCtx, crop, debugDir, modelOverride);
                     if (result == null || result.shortAlt == null || result.shortAlt.isBlank()) {
                         report.failedFigures++;
                         log.warn("Alt-text: no usable shortAlt for figure {} after {} ms",
@@ -185,8 +194,7 @@ public class LayoutJsonAltTextService {
         return report;
     }
 
-    private static void writeAltTextIntoFigureNode(ObjectNode figNode,
-                                                   OpenAiAltTextService.AltTextResult result) {
+    private static void writeAltTextIntoFigureNode(ObjectNode figNode, FigureAltTextResult result) {
         figNode.put("altText", result.shortAlt);
         if (result.extendedDescription != null && !result.extendedDescription.isEmpty()) {
             figNode.put("extendedAltText", result.extendedDescription);
@@ -198,12 +206,12 @@ public class LayoutJsonAltTextService {
             figNode.put("altTextUncertainty", result.uncertainty);
         }
         figNode.put("altTextConfidence", result.confidence);
+        if (result.provider != null) figNode.put("altTextProvider", result.provider);
+        if (result.model != null) figNode.put("altTextModel", result.model);
     }
 
     private static FigureContextExtractor.FigureContext withId(
             FigureContextExtractor.FigureContext src, String newId) {
-        // Build a new context with the sanitized id.  Reflection because FigureContext
-        // exposes public final fields rather than a copy/builder API.
         try {
             java.lang.reflect.Constructor<FigureContextExtractor.FigureContext> ctor =
                     FigureContextExtractor.FigureContext.class.getDeclaredConstructor(
@@ -218,7 +226,6 @@ public class LayoutJsonAltTextService {
         }
     }
 
-    /** Filename-safe id: prefer Azure's id, else fall back to page+index. */
     private static String sanitizeId(String rawId, int pageNumber, int index) {
         String base = (rawId == null || rawId.isBlank())
                 ? ("p" + pageNumber + "_f" + index)
@@ -264,5 +271,7 @@ public class LayoutJsonAltTextService {
         public int skippedExisting;
         public int skippedNoCrop;
         public int failedFigures;
+        public String provider;
+        public String model;
     }
 }

@@ -73,11 +73,13 @@ public class AsyncJobExecutor {
                 case "taggingPdf":
                     if (job.projectName != null && !job.projectName.isBlank()) {
                         String tagMsg = docService.taggingPdfFromProject(
-                                job.projectName, job.userId, job.forceRefresh, job.enableFormulas);
+                                job.projectName, job.userId, job.forceRefresh, job.enableFormulas,
+                                job.enableAltText, job.altTextProvider, job.altTextModel);
                         job.outputFiles = List.of(Map.of("type", "message", "content", tagMsg != null ? tagMsg : ""));
                     } else {
                         Map<String, Object> tagUp = docService.taggingPdfFromUpload(
-                                files, job.userId, job.forceRefresh, job.enableFormulas);
+                                files, job.userId, job.forceRefresh, job.enableFormulas,
+                                job.enableAltText, job.altTextProvider, job.altTextModel);
                         @SuppressWarnings("unchecked")
                         List<Map<String, String>> tagList = (List<Map<String, String>>) tagUp.get("files");
                         if (tagList != null) job.outputFiles = tagList;
@@ -133,7 +135,8 @@ public class AsyncJobExecutor {
                 case "runPipeline":
                     Map<String, Object> pipelineRes = docService.runPipeline(
                             job.pipelineServices, job.projectName, files,
-                            job.ocrDigitalBorn, job.forceRefresh, job.enableFormulas, job.userId);
+                            job.ocrDigitalBorn, job.forceRefresh, job.enableFormulas,
+                            job.enableAltText, job.altTextProvider, job.altTextModel, job.userId);
                     @SuppressWarnings("unchecked")
                     List<Map<String, String>> pipelineList = (List<Map<String, String>>) pipelineRes.get("files");
                     if (pipelineList != null) job.outputFiles = pipelineList;

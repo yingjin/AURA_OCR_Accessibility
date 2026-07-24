@@ -99,7 +99,8 @@ public class MathpixController {
 
             return ResponseEntity.ok(Map.of(
                     "files", resultPaths,
-                    "layoutJsonDir", layoutJsonDir.toAbsolutePath().toString()
+                    "layoutJsonDir", layoutJsonDir.toAbsolutePath().toString(),
+                    "mathpixDocsDir", MathpixService.resolveMathpixDocsDir(layoutJsonDir).toAbsolutePath().toString()
             ));
         } catch (Exception e) {
             logger.error("Mathpix PDF processing failed", e);

@@ -34,6 +34,7 @@ export default function App() {
   const [pendingJobCount, setPendingJobCount] = useState(0);
   const [activeTab, setActiveTab] = useState('services');
   const [displayServiceIds, setDisplayServiceIds] = useState(null);
+  const [altTextConfig, setAltTextConfig] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,6 +53,7 @@ export default function App() {
   useEffect(() => {
     if (!user) {
       setDisplayServiceIds(null);
+      setAltTextConfig(null);
       return undefined;
     }
     let cancelled = false;
@@ -61,6 +63,12 @@ export default function App() {
         if (!cancelled && data && Array.isArray(data.displayServices)) {
           setDisplayServiceIds(data.displayServices);
         }
+      })
+      .catch(() => {});
+    fetch('/api/config/alt-text', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setAltTextConfig(data);
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -255,6 +263,7 @@ export default function App() {
                 <IcrForm
                   user={user}
                   displayServiceIds={displayServiceIds}
+                  altTextConfig={altTextConfig}
                   onRefreshDownloads={() => setDownloadsRefresh((k) => k + 1)}
                 />
               )}

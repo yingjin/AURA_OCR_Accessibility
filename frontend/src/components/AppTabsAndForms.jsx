@@ -526,7 +526,7 @@ export function DownloadsTab({ refreshKey }) {
   );
 }
 
-export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
+export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownloads }) {
   const [project, setProject] = useState('');
   const [serviceId, setServiceId] = useState('getOCR');
   const [file, setFile] = useState(null);
@@ -543,6 +543,9 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
   const [ocrDigitalBorn, setOcrDigitalBorn] = useState(false);
   const [forceRefresh, setForceRefresh] = useState(false);
   const [enableFormulas, setEnableFormulas] = useState(false);
+  const [enableAltText, setEnableAltText] = useState(false);
+  const [altTextProvider, setAltTextProvider] = useState('');
+  const [altTextModel, setAltTextModel] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState('');
   const userServices = Array.isArray(user?.services) ? user.services : null;
@@ -569,6 +572,37 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
   const availableServices = [...fromStatic, ...fromApiOnly];
   const selectedPipelineStepIds = PIPELINE_STEPS.filter((s) => pipelineSteps[s.id]).map((s) => s.id);
   const showOcrDigitalBornOption = pipelineSteps.detectDigitalBorn || pipelineSteps.getSearchablePDF;
+  const altTextProviders = Array.isArray(altTextConfig?.providers) ? altTextConfig.providers : [];
+  const anyAltTextConfigured = !!altTextConfig?.anyConfigured;
+  const selectedAltProvider = altTextProviders.find((p) => p.id === altTextProvider)
+    || altTextProviders.find((p) => p.id === altTextConfig?.defaultProvider)
+    || altTextProviders[0]
+    || null;
+  const altModelOptions = (() => {
+    if (!selectedAltProvider) return [];
+    const suggested = Array.isArray(selectedAltProvider.suggestedModels) ? selectedAltProvider.suggestedModels : [];
+    const def = selectedAltProvider.defaultModel;
+    const set = new Set(suggested);
+    if (def) set.add(def);
+    return Array.from(set);
+  })();
+  useEffect(() => {
+    if (!altTextConfig) return;
+    if (!altTextProvider && altTextConfig.defaultProvider) {
+      setAltTextProvider(altTextConfig.defaultProvider);
+    }
+  }, [altTextConfig, altTextProvider]);
+  useEffect(() => {
+    if (!selectedAltProvider) return;
+    const def = selectedAltProvider.defaultModel || '';
+    const suggested = Array.isArray(selectedAltProvider.suggestedModels)
+      ? selectedAltProvider.suggestedModels : [];
+    const allowed = new Set(suggested);
+    if (def) allowed.add(def);
+    if (!altTextModel || (allowed.size > 0 && !allowed.has(altTextModel))) {
+      setAltTextModel(def);
+    }
+  }, [selectedAltProvider, altTextModel]);
   const selected = availableServices.find((s) => s.id === serviceId) || availableServices[0];
   useEffect(() => { if (availableServices.length > 0 && !availableServices.some((s) => s.id === serviceId)) setServiceId(availableServices[0].id); }, [availableServices, serviceId]);
   if (!selected || availableServices.length === 0) return <div className="card form-card"><p className="form-intro">This account has no services assigned yet. Please ask an admin to grant service access, then sign out/in.</p></div>;
@@ -663,6 +697,11 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
         if (enableFormulas && (selected.id === 'getLayoutJson' || selected.id === 'getSearchablePDF' || selected.id === 'taggingPdf' || selected.id === 'runPipeline')) {
           form.append('enableFormulas', 'true');
         }
+        if (enableAltText && (selected.id === 'taggingPdf' || selected.id === 'runPipeline')) {
+          form.append('enableAltText', 'true');
+          if (altTextProvider) form.append('altTextProvider', altTextProvider);
+          if (altTextModel) form.append('altTextModel', altTextModel);
+        }
         const res = await fetch('/api/jobs/submit', { method: 'POST', body: form, credentials: 'include' });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -722,7 +761,7 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
     <div className="card form-card">
       <p className="form-intro">Choose a service and provide required information. Click Run to submit the job.</p>
       <form onSubmit={handleSubmit}>
-        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); setEnableFormulas(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
+        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); setEnableFormulas(false); setEnableAltText(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
         {serviceId === 'getAzureSearchablePDF' && <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>How it works:</strong> For PDFs, the app removes the existing content (including any text layer and tags) and rebuilds the pages as images, then sends that to Azure to add a single new OCR layer. This avoids duplicate or repeating text. Image files (PNG, TIFF, JPEG) are sent as-is. Note: tagging and alternate text from the original PDF are not preserved in the output.</div>}
         {serviceId === 'runPipeline' && (
           <>
@@ -860,9 +899,52 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                       <label htmlFor="pipelineEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
                     </td>
                   </tr>
+                  <tr className="mode-options-tr" onClick={() => anyAltTextConfigured && setEnableAltText((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="pipelineEnableAltText"
+                        checked={enableAltText}
+                        disabled={!anyAltTextConfigured}
+                        onChange={(e) => setEnableAltText(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pipelineEnableAltText">
+                        Generate figure alt text — vision LLM (OpenAI / Gemini / Claude; off by default)
+                        {!anyAltTextConfigured && ' — configure an API key in application.properties'}
+                      </label>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
+            {enableAltText && anyAltTextConfigured && (
+              <div className="form-row" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <label>
+                  <span>Alt-text provider</span>
+                  <select
+                    value={altTextProvider || altTextConfig?.defaultProvider || ''}
+                    onChange={(e) => setAltTextProvider(e.target.value)}
+                  >
+                    {altTextProviders.map((p) => (
+                      <option key={p.id} value={p.id} disabled={!p.configured}>
+                        {p.label}{p.configured ? '' : ' (not configured)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Model</span>
+                  <select value={altTextModel || ''} onChange={(e) => setAltTextModel(e.target.value)}>
+                    {altModelOptions.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}>
               <strong>How it works:</strong> Runs the selected steps in order: digital-born report → AURA searchable PDF → accessible tagging → accessibility report. Tagging uses the OCRed PDF when available; reports use tagged PDFs when tagging ran.
             </div>
@@ -1267,9 +1349,52 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
                       <label htmlFor="taggingEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
                     </td>
                   </tr>
+                  <tr className="mode-options-tr" onClick={() => anyAltTextConfigured && setEnableAltText((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input
+                        type="checkbox"
+                        id="taggingEnableAltText"
+                        checked={enableAltText}
+                        disabled={!anyAltTextConfigured}
+                        onChange={(e) => setEnableAltText(e.target.checked)}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="taggingEnableAltText">
+                        Generate figure alt text — vision LLM (OpenAI / Gemini / Claude; off by default)
+                        {!anyAltTextConfigured && ' — configure an API key in application.properties'}
+                      </label>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
+            {enableAltText && anyAltTextConfigured && (
+              <div className="form-row" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <label>
+                  <span>Alt-text provider</span>
+                  <select
+                    value={altTextProvider || altTextConfig?.defaultProvider || ''}
+                    onChange={(e) => setAltTextProvider(e.target.value)}
+                  >
+                    {altTextProviders.map((p) => (
+                      <option key={p.id} value={p.id} disabled={!p.configured}>
+                        {p.label}{p.configured ? '' : ' (not configured)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Model</span>
+                  <select value={altTextModel || ''} onChange={(e) => setAltTextModel(e.target.value)}>
+                    {altModelOptions.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}>
               <strong>Output:</strong> Tags the uploaded PDF (digital-born, OCRed, or scanned) directly into <code>Tagged-&lt;name&gt;.pdf</code> in <code>searchablePDF/</code>. No re-OCR step is performed — the visual layer comes from the source PDF and tag structure comes from a cached layout JSON. If no layout JSON is found (under <code>&lt;name&gt;.mathpix-layout.json</code>, <code>&lt;name&gt;.json</code>, or the same names with/without an <code>OCRed-</code> prefix), one is generated from Azure on the fly.
             </div>
@@ -1366,7 +1491,7 @@ export function IcrForm({ user, displayServiceIds, onRefreshDownloads }) {
         {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needFile && !needMultipleFiles && (
           <div className="form-row"><label><span>File</span><input type="file" accept=".pdf,.png,.tif,.tiff,.jpg,.jpeg,.bmp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label></div>
         )}
-        {serviceId === 'mathpixJsonService' && (<><div className="form-row"><label><span>Mathpix pages (optional)</span><input type="text" value={mathpixPages} onChange={(e) => setMathpixPages(e.target.value)} placeholder='Examples: "1", "3-5", "1,3-5" (leave blank for all pages)' /></label></div><div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>Mathpix JSON:</strong> Upload a PDF and optionally specify page numbers or ranges (e.g. <code>1</code>, <code>3-5</code>, <code>1,3-5</code>). If left blank, all pages of the PDF are sent to Mathpix and a single <code>*_all.mathpix.json</code> file is created in your <code>layoutJson</code> folder.</div></>)}
+        {serviceId === 'mathpixJsonService' && (<><div className="form-row"><label><span>Mathpix pages (optional)</span><input type="text" value={mathpixPages} onChange={(e) => setMathpixPages(e.target.value)} placeholder='Examples: "1", "3-5", "1,3-5" (leave blank for all pages)' /></label></div><div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>Mathpix JSON:</strong> Upload a PDF and optionally specify page numbers or ranges (e.g. <code>1</code>, <code>3-5</code>, <code>1,3-5</code>). If left blank, all pages of the PDF are sent to Mathpix. Output: <code>*_all.mathpix.json</code> (or page-ranged) in <code>layoutJson/</code>, and the matching Word file in <code>mathpixDocs/</code>.</div></>)}
         <button type="submit" disabled={!canRun}>{loading ? 'Running…' : 'Run'}</button>
       </form>
       {result !== '' && <div className="result" style={{ marginTop: '1rem', padding: '0.75rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{result}</div>}

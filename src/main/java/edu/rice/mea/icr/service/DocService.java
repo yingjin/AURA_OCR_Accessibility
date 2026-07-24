@@ -19,6 +19,7 @@ import edu.rice.mea.icr.db.Bitstream;
 import edu.rice.mea.icr.db.DBManager;
 import edu.rice.mea.icr.db.Project;
 import edu.rice.mea.icr.db.Rawdata;
+import edu.rice.mea.icr.pdfDoc.ExtractFormulaCropsFromLayoutJson;
 import edu.rice.mea.icr.pdfDoc.GenerateSearchablePDF;
 import edu.rice.mea.icr.pdfDoc.ITextTaggedPDF;
 import edu.rice.mea.icr.pdfDoc.PdfTextLayerStripper;
@@ -723,10 +724,15 @@ public class DocService {
      * from the layout JSON, so a separate searchable-PDF step is redundant.
      */
     public String taggingPdfFromProject(String projectName, Integer userId, boolean forceRefresh) throws IOException {
-        return taggingPdfFromProject(projectName, userId, forceRefresh, false);
+        return taggingPdfFromProject(projectName, userId, forceRefresh, false, false, null, null);
     }
 
     public String taggingPdfFromProject(String projectName, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
+        return taggingPdfFromProject(projectName, userId, forceRefresh, enableFormulas, false, null, null);
+    }
+
+    public String taggingPdfFromProject(String projectName, Integer userId, boolean forceRefresh, boolean enableFormulas,
+                                        boolean enableAltText, String altTextProvider, String altTextModel) throws IOException {
         if (baseDir == null || baseDir.isEmpty()) {
             throw new IllegalStateException("doci.baseDIR is not configured in application.properties");
         }
@@ -742,7 +748,8 @@ public class DocService {
 
         List<File> sourceFiles = DocIntelligence.LoadProjectFiles(projectPathAbsolute.toString());
         if (sourceFiles == null) sourceFiles = new ArrayList<>();
-        logger.info("taggingPdfFromProject: projectPath={}, found {} source file(s)", projectPathAbsolute, sourceFiles.size());
+        logger.info("taggingPdfFromProject: projectPath={}, found {} source file(s), enableAltText={}",
+                projectPathAbsolute, sourceFiles.size(), enableAltText);
         StringBuilder returnMessage = new StringBuilder();
 
         for (File sourceFile : sourceFiles) {
@@ -761,10 +768,11 @@ public class DocService {
                     returnMessage.append("Failed ").append(fileName).append(": could not get layout JSON. ");
                     continue;
                 }
-                // Generate figure alt text via OpenAI (best-effort) before tagging.
+                // Generate figure alt text via configured vision LLM (best-effort) before tagging.
                 try {
                     layoutJsonAltTextService.enhanceLayoutJsonWithAltTextIfPossible(
-                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(), forceRefresh);
+                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(),
+                            forceRefresh, enableAltText, altTextProvider, altTextModel);
                 } catch (Exception altEx) {
                     logger.warn("Alt-text enhancement failed for {}; continuing tagging without it: {}",
                             fileName, altEx.getMessage());
@@ -796,10 +804,15 @@ public class DocService {
      * redundant re-OCR pass and digital-born PDFs are tagged without OCR.
      */
     public Map<String, Object> taggingPdfFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh) throws IOException {
-        return taggingPdfFromUpload(files, userId, forceRefresh, false);
+        return taggingPdfFromUpload(files, userId, forceRefresh, false, false, null, null);
     }
 
     public Map<String, Object> taggingPdfFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh, boolean enableFormulas) throws IOException {
+        return taggingPdfFromUpload(files, userId, forceRefresh, enableFormulas, false, null, null);
+    }
+
+    public Map<String, Object> taggingPdfFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh, boolean enableFormulas,
+                                                    boolean enableAltText, String altTextProvider, String altTextModel) throws IOException {
         if (files == null || files.length == 0) {
             throw new IllegalArgumentException("No files provided");
         }
@@ -812,8 +825,8 @@ public class DocService {
         new File(layoutJsonDirPath).mkdirs();
         new File(searchablePdfDirPath).mkdirs();
 
-        logger.info("taggingPdfFromUpload: userDir={}, layoutJsonDir={}, forceRefresh={}",
-                userDirPath, layoutJsonDirPath, forceRefresh);
+        logger.info("taggingPdfFromUpload: userDir={}, layoutJsonDir={}, forceRefresh={}, enableAltText={}",
+                userDirPath, layoutJsonDirPath, forceRefresh, enableAltText);
         List<Map<String, String>> results = new ArrayList<>();
         for (MultipartFile file : files) {
             if (file.isEmpty()) continue;
@@ -842,10 +855,11 @@ public class DocService {
                     results.add(result);
                     continue;
                 }
-                // Generate figure alt text via OpenAI (best-effort) before tagging.
+                // Generate figure alt text via configured vision LLM (best-effort) before tagging.
                 try {
                     layoutJsonAltTextService.enhanceLayoutJsonWithAltTextIfPossible(
-                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(), forceRefresh);
+                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(),
+                            forceRefresh, enableAltText, altTextProvider, altTextModel);
                 } catch (Exception altEx) {
                     logger.warn("Alt-text enhancement failed for {}; continuing tagging without it: {}",
                             originalFileName, altEx.getMessage());
@@ -1027,11 +1041,18 @@ public class DocService {
      */
     public Map<String, Object> runPipeline(List<String> services, String projectName, MultipartFile[] files,
                                            boolean ocrDigitalBorn, boolean forceRefresh, Integer userId) throws IOException {
-        return runPipeline(services, projectName, files, ocrDigitalBorn, forceRefresh, false, userId);
+        return runPipeline(services, projectName, files, ocrDigitalBorn, forceRefresh, false, false, null, null, userId);
     }
 
     public Map<String, Object> runPipeline(List<String> services, String projectName, MultipartFile[] files,
                                            boolean ocrDigitalBorn, boolean forceRefresh, boolean enableFormulas,
+                                           Integer userId) throws IOException {
+        return runPipeline(services, projectName, files, ocrDigitalBorn, forceRefresh, enableFormulas, false, null, null, userId);
+    }
+
+    public Map<String, Object> runPipeline(List<String> services, String projectName, MultipartFile[] files,
+                                           boolean ocrDigitalBorn, boolean forceRefresh, boolean enableFormulas,
+                                           boolean enableAltText, String altTextProvider, String altTextModel,
                                            Integer userId) throws IOException {
         List<String> steps = services == null ? List.of()
                 : PIPELINE_SERVICE_ORDER.stream().filter(services::contains).collect(Collectors.toList());
@@ -1079,8 +1100,8 @@ public class DocService {
 
         String layoutJsonDirPath = rootDirPath + "layoutJson" + File.separator;
         String searchablePdfDirPath = rootDirPath + "searchablePDF" + File.separator;
-        logger.info("runPipeline: steps={}, mode={}, root={}, {} source file(s), ocrDigitalBorn={}, forceRefresh={}, enableFormulas={}",
-                steps, projectMode ? "project" : "upload", rootDirPath, sourceFiles.size(), ocrDigitalBorn, forceRefresh, enableFormulas);
+        logger.info("runPipeline: steps={}, mode={}, root={}, {} source file(s), ocrDigitalBorn={}, forceRefresh={}, enableFormulas={}, enableAltText={}",
+                steps, projectMode ? "project" : "upload", rootDirPath, sourceFiles.size(), ocrDigitalBorn, forceRefresh, enableFormulas, enableAltText);
 
         List<Map<String, String>> results = new ArrayList<>();
         Map<String, Boolean> digitalBornByName = null;
@@ -1181,10 +1202,11 @@ public class DocService {
                         results.add(entry);
                         continue;
                     }
-                    // Generate figure alt text via OpenAI (best-effort) before tagging.
+                    // Generate figure alt text via configured vision LLM (best-effort) before tagging.
                     try {
                         layoutJsonAltTextService.enhanceLayoutJsonWithAltTextIfPossible(
-                                tagSource, layoutJsonFile, layoutJsonFile.getParentFile(), forceRefresh);
+                                tagSource, layoutJsonFile, layoutJsonFile.getParentFile(),
+                                forceRefresh, enableAltText, altTextProvider, altTextModel);
                     } catch (Exception altEx) {
                         logger.warn("Alt-text enhancement failed for {}; continuing tagging without it: {}",
                                 fileName, altEx.getMessage());
@@ -1581,7 +1603,7 @@ public class DocService {
         List<Map<String, Object>> uploadLayout = new ArrayList<>();
         File layoutDir = new File(userDir + "layoutJson" + File.separator);
         if (layoutDir.isDirectory()) {
-            File[] jsons = layoutDir.listFiles((d, n) -> n != null && n.toLowerCase().endsWith(".json"));
+            File[] jsons = layoutDir.listFiles((d, n) -> isLayoutJsonDownloadCandidate(n));
             if (jsons != null) {
                 for (File f : jsons) {
                     Map<String, Object> m = new LinkedHashMap<>();
@@ -1704,7 +1726,7 @@ public class DocService {
                     File projLayout = new File(projDir, "layoutJson");
                     if (projLayout.isDirectory()) {
                         List<Map<String, Object>> files = new ArrayList<>();
-                        File[] jsons = projLayout.listFiles((d, n) -> n != null && n.toLowerCase().endsWith(".json"));
+                        File[] jsons = projLayout.listFiles((d, n) -> isLayoutJsonDownloadCandidate(n));
                         if (jsons != null) {
                             for (File f : jsons) {
                                 Map<String, Object> m = new LinkedHashMap<>();
@@ -1746,6 +1768,16 @@ public class DocService {
         }
 
         return Map.of("byService", byService);
+    }
+
+    /**
+     * Layout Visualization / Downloads list only document layout JSON under {@code layoutJson/}.
+     * Excludes formula-crop mapping sidecars and crop Mathpix caches ({@code *_formula_*}).
+     */
+    private static boolean isLayoutJsonDownloadCandidate(String fileName) {
+        if (fileName == null || !fileName.toLowerCase(Locale.ROOT).endsWith(".json")) return false;
+        if (fileName.endsWith(ExtractFormulaCropsFromLayoutJson.MAPPING_FILE_SUFFIX)) return false;
+        return !fileName.contains("_formula_");
     }
 
     public String loadToDB(String projectName, Integer userId) throws SQLException {

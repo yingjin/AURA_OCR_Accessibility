@@ -39,11 +39,18 @@ doci.password=YOUR_DB_PASSWORD
 # doci.ui.display-services=runPipeline,getOCR,getSearchablePDF,getAzureSearchablePDF,getLayoutJson,enhanceLayoutJsonWithMathpixIfPossible,taggingPdf,generateAccessibilityReport,detectDigitalBorn
 doci.ui.display-services=
 
-## OpenAI (optional — figure alt text for PDF/UA tagging)
+## OpenAI / Gemini / Claude (optional — figure alt text for PDF/UA tagging)
+# Enable in the UI (tagging / pipeline) with "Generate figure alt text". Off by default.
+# doci.alttext.default-provider=openai
+# doci.alttext.debug=false
 # doci.openai.api_key=YOUR_OPENAI_API_KEY
 # doci.openai.model=gpt-4o-mini
-# Write figure crops / prompts / alt-text sidecars under layoutJson/figureAltText/ (default off)
+# Write figure crops / prompts / alt-text sidecars under layoutJson/figureAltText/ (legacy; prefer doci.alttext.debug)
 doci.openai.debug=false
+# doci.gemini.api_key=YOUR_GEMINI_API_KEY
+# doci.gemini.model=gemini-2.0-flash
+# doci.claude.api_key=YOUR_ANTHROPIC_API_KEY
+# doci.claude.model=claude-sonnet-4-20250514
 
 ## Mathpix (optional — formula enhancement / Mathpix JSON)
 # doci.mathpix.api_key=YOUR_MATHPIX_APP_KEY

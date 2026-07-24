@@ -41,10 +41,17 @@ doci.password=YOUR_LOCAL_DB_PASSWORD
 # doci.ui.display-services=runPipeline,getOCR,getSearchablePDF,taggingPdf,generateAccessibilityReport
 doci.ui.display-services=
 
-## OpenAI (optional — figure alt text)
+## OpenAI / Gemini / Claude (optional — figure alt text)
+# Enable in the UI (tagging / pipeline). Off by default.
+# doci.alttext.default-provider=openai
+# doci.alttext.debug=false
 # doci.openai.api_key=YOUR_OPENAI_API_KEY
 # doci.openai.model=gpt-4o-mini
 doci.openai.debug=false
+# doci.gemini.api_key=YOUR_GEMINI_API_KEY
+# doci.gemini.model=gemini-2.0-flash
+# doci.claude.api_key=YOUR_ANTHROPIC_API_KEY
+# doci.claude.model=claude-sonnet-4-20250514
 
 ## Mathpix (optional)
 # doci.mathpix.api_key=YOUR_MATHPIX_APP_KEY

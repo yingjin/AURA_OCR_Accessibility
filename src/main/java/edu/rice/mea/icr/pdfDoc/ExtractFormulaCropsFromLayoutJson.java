@@ -25,24 +25,45 @@ import java.util.Map;
 
 /**
  * Utility: given an Azure layout JSON file (prebuilt-layout output), locate the original PDF next to the
- * {@code layoutJson/} folder and create a PDF containing crops of formula regions.
+ * {@code layoutJson/} folder and create a PDF containing crops of formula regions under
+ * {@code formulaCrops/} (sibling of {@code layoutJson/}).
  *
  * <p>Formula regions are taken from {@code pages[].formulas[].polygon}. For each source page that contains
  * one or more formulas, the output PDF contains one page with all crops stacked vertically.</p>
  *
- * <p>Output filename: {@code <originalBase>_formula_p<min>-<max>.pdf} (or {@code _pN.pdf} when only one page).</p>
+ * <p>Output filename: {@code formulaCrops/&lt;originalBase&gt;_formula_p&lt;min&gt;-&lt;max&gt;.pdf}
+ * (or {@code _pN.pdf} when only one page).</p>
  *
- * <p>A companion mapping file {@code <sameBase>.formula-crops.mapping.json} is written next to the PDF. It lists,
+ * <p>A companion mapping file {@code &lt;sameBase&gt;.formula-crops.mapping.json} is written next to the PDF. It lists,
  * for each page of the crop PDF, the layout JSON formula {@code id}s in top-to-bottom row order so results from
  * Mathpix can be merged back into the correct nodes in the layout JSON.</p>
  */
 public final class ExtractFormulaCropsFromLayoutJson {
 
     private static final float RENDER_DPI = 200f;
+    public static final String FORMULA_CROPS_DIR = "formulaCrops";
     public static final String MAPPING_FILE_SUFFIX = ".formula-crops.mapping.json";
     private static final String ID_PREFIX = "ID:";
 
     private ExtractFormulaCropsFromLayoutJson() {}
+
+    /**
+     * Directory for formula crop PDFs and mapping sidecars: {@code <parentOfSourcePdf>/formulaCrops/}.
+     */
+    public static File formulaCropsDirectory(File originalPdf) throws IOException {
+        if (originalPdf == null) {
+            throw new IllegalArgumentException("originalPdf is null");
+        }
+        File parent = originalPdf.getParentFile();
+        if (parent == null) {
+            throw new IllegalStateException("Original PDF has no parent directory: " + originalPdf.getAbsolutePath());
+        }
+        File dir = new File(parent, FORMULA_CROPS_DIR);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("Could not create formula crops directory: " + dir.getAbsolutePath());
+        }
+        return dir;
+    }
 
     public static File generate(File layoutJsonFile) throws IOException {
         if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
@@ -66,7 +87,8 @@ public final class ExtractFormulaCropsFromLayoutJson {
         int minPage = byPage.keySet().stream().min(Integer::compareTo).orElse(1);
         int maxPage = byPage.keySet().stream().max(Integer::compareTo).orElse(minPage);
         String outName = buildOutputName(originalPdf.getName(), minPage, maxPage);
-        File outFile = new File(originalPdf.getParentFile(), outName);
+        File outDir = formulaCropsDirectory(originalPdf);
+        File outFile = new File(outDir, outName);
 
         List<PageCropMapping> pageMappings = new ArrayList<>();
 

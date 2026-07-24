@@ -1,7 +1,10 @@
 package edu.rice.mea.icr.pdfDoc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.rice.mea.icr.service.ClaudeAltTextService;
 import edu.rice.mea.icr.service.DocIntelligenceProperties;
+import edu.rice.mea.icr.service.FigureAltTextService;
+import edu.rice.mea.icr.service.GeminiAltTextService;
 import edu.rice.mea.icr.service.LayoutJsonAltTextService;
 import edu.rice.mea.icr.service.OpenAiAltTextService;
 
@@ -28,21 +31,29 @@ public class ITextTaggedPDFMain {
         System.out.println("\n--- veraPDF: pre-tagging report ---");
         VeraPDFReporter.generateReport(source, reportDir, "before-tagging");
 
-        // Pre-tagging alt-text generation (best-effort; needs doci.openai.api_key
-        // in application.properties on the classpath).
+        // Pre-tagging alt-text generation (best-effort; needs a configured vision
+        // provider key in application.properties on the classpath).
         try {
             DocIntelligenceProperties props = loadDocIntelligenceProperties();
-            OpenAiAltTextService openAi = new OpenAiAltTextService(props, new ObjectMapper());
-            if (openAi.isConfigured()) {
-                System.out.println("\n--- OpenAI: generating figure alt text ---");
-                LayoutJsonAltTextService altSvc = new LayoutJsonAltTextService(openAi);
+            ObjectMapper mapper = new ObjectMapper();
+            FigureAltTextService routers = new FigureAltTextService(
+                    props,
+                    new OpenAiAltTextService(props, mapper),
+                    new GeminiAltTextService(props, mapper),
+                    new ClaudeAltTextService(props, mapper));
+            if (routers.anyConfigured()) {
+                String provider = routers.defaultProviderId();
+                System.out.println("\n--- " + provider + ": generating figure alt text ---");
+                LayoutJsonAltTextService altSvc = new LayoutJsonAltTextService(routers);
                 File layoutDir = layout.getParentFile() != null ? layout.getParentFile() : new File(".");
                 LayoutJsonAltTextService.AltTextReport rep =
-                        altSvc.enhanceLayoutJsonWithAltTextIfPossible(source, layout, layoutDir);
-                System.out.printf("Alt text: total=%d generated=%d skippedExisting=%d failed=%d%n",
-                        rep.totalFigures, rep.generatedFigures, rep.skippedExisting, rep.failedFigures);
+                        altSvc.enhanceLayoutJsonWithAltTextIfPossible(
+                                source, layout, layoutDir, false, true, provider, null);
+                System.out.printf("Alt text: provider=%s model=%s total=%d generated=%d skippedExisting=%d failed=%d%n",
+                        rep.provider, rep.model, rep.totalFigures, rep.generatedFigures,
+                        rep.skippedExisting, rep.failedFigures);
             } else {
-                System.out.println("OpenAI key not configured; skipping alt-text generation.");
+                System.out.println("No vision LLM key configured (openai/gemini/claude); skipping alt-text.");
             }
         } catch (Exception altEx) {
             System.err.println("Alt-text generation skipped: " + altEx.getMessage());
@@ -73,6 +84,7 @@ public class ITextTaggedPDFMain {
             props.load(is);
         }
         DocIntelligenceProperties out = new DocIntelligenceProperties();
+
         DocIntelligenceProperties.OpenAi openai = new DocIntelligenceProperties.OpenAi();
         openai.setApiKey(props.getProperty("doci.openai.api_key"));
         if (props.getProperty("doci.openai.model") != null) {
@@ -82,6 +94,35 @@ public class ITextTaggedPDFMain {
             openai.setApiUrl(props.getProperty("doci.openai.api_url"));
         }
         out.setOpenai(openai);
+
+        DocIntelligenceProperties.Gemini gemini = new DocIntelligenceProperties.Gemini();
+        gemini.setApiKey(props.getProperty("doci.gemini.api_key"));
+        if (props.getProperty("doci.gemini.model") != null) {
+            gemini.setModel(props.getProperty("doci.gemini.model"));
+        }
+        if (props.getProperty("doci.gemini.api_url") != null) {
+            gemini.setApiUrl(props.getProperty("doci.gemini.api_url"));
+        }
+        out.setGemini(gemini);
+
+        DocIntelligenceProperties.Claude claude = new DocIntelligenceProperties.Claude();
+        claude.setApiKey(props.getProperty("doci.claude.api_key"));
+        if (props.getProperty("doci.claude.model") != null) {
+            claude.setModel(props.getProperty("doci.claude.model"));
+        }
+        if (props.getProperty("doci.claude.api_url") != null) {
+            claude.setApiUrl(props.getProperty("doci.claude.api_url"));
+        }
+        out.setClaude(claude);
+
+        DocIntelligenceProperties.AltText alt = new DocIntelligenceProperties.AltText();
+        if (props.getProperty("doci.alttext.default-provider") != null) {
+            alt.setDefaultProvider(props.getProperty("doci.alttext.default-provider"));
+        }
+        if ("true".equalsIgnoreCase(props.getProperty("doci.alttext.debug"))) {
+            alt.setDebug(true);
+        }
+        out.setAlttext(alt);
         return out;
     }
 }

@@ -65,6 +65,9 @@ public class JobsController {
             @RequestParam(value = "pipelineServices", required = false) String pipelineServices,
             @RequestParam(value = "ocrDigitalBorn", required = false, defaultValue = "false") boolean ocrDigitalBorn,
             @RequestParam(value = "enableFormulas", required = false, defaultValue = "false") boolean enableFormulas,
+            @RequestParam(value = "enableAltText", required = false, defaultValue = "false") boolean enableAltText,
+            @RequestParam(value = "altTextProvider", required = false) String altTextProvider,
+            @RequestParam(value = "altTextModel", required = false) String altTextModel,
             @AuthenticationPrincipal IcrUserDetails user) {
 
         Integer userId = user != null ? user.getUserId() : null;
@@ -128,7 +131,8 @@ public class JobsController {
 
         MultipartFile[] safeFiles = files != null ? files : new MultipartFile[0];
         JobService.Job job = jobService.createAndRun(
-                userId.intValue(), serviceName, projectName, file, safeFiles, forceRefresh, pipelineStepList, ocrDigitalBorn, enableFormulas);
+                userId.intValue(), serviceName, projectName, file, safeFiles, forceRefresh, pipelineStepList,
+                ocrDigitalBorn, enableFormulas, enableAltText, altTextProvider, altTextModel);
 
         return ResponseEntity.ok(Map.of(
                 "jobId", job.jobId,

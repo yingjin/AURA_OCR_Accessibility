@@ -22,8 +22,10 @@ import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.PageSize;
 import com.itextpdf.kernel.pdf.PdfArray;
+import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfName;
+import com.itextpdf.kernel.pdf.PdfNameTree;
 import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.PdfVersion;
@@ -35,6 +37,7 @@ import com.itextpdf.kernel.pdf.canvas.CanvasTag;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvasConstants;
 import com.itextpdf.kernel.pdf.navigation.PdfExplicitDestination;
+import com.itextpdf.kernel.pdf.navigation.PdfStringDestination;
 import com.itextpdf.kernel.pdf.navigation.PdfStructureDestination;
 import com.itextpdf.kernel.pdf.tagging.PdfNamespace;
 import com.itextpdf.kernel.pdf.tagging.PdfStructElem;
@@ -631,8 +634,8 @@ public final class ITextTaggedPDF {
 
             // Build PDF outline from heading paragraphs so Acrobat's "Bookmarks"
             // accessibility check passes (mandatory for >20-page documents).
-            // Use page FitH destinations so bookmark clicks navigate in viewers
-            // (structure-only destinations often appear but do not jump).
+            // Named destinations carry /D (page FitH, navigable) + /SD (structure,
+            // PDF/UA-2 §8.8) so bookmarks jump and veraPDF stays happy.
             try {
                 int outlineCount = buildOutlineFromHeadings(pdfDoc, paragraphs, headingBookmarks);
                 if (outlineCount > 0) {
@@ -727,10 +730,14 @@ public final class ITextTaggedPDF {
      * Walks {@code paragraphs} in reading order and emits a nested PDF outline
      * for headings that were tagged during structure-tree construction.
      * <p>
-     * Destinations use page {@code FitH} so bookmarks navigate in Acrobat, Preview,
-     * and browser viewers. Structure destinations alone ({@code PdfStructureDestination})
-     * satisfy PDF/UA-2 §8.8 checks but are often non-clickable in those viewers, so we
-     * set the navigable page destination as {@code /Dest}.
+     * Each bookmark uses a <strong>named destination</strong> whose dictionary
+     * contains both:
+     * <ul>
+     *   <li>{@code /D} — page {@code FitH} (Acrobat / Preview navigation)</li>
+     *   <li>{@code /SD} — structure destination (ISO 14289-2:2024 §8.8 / veraPDF)</li>
+     * </ul>
+     * Outline {@code /Dest} is the destination name only — not a raw page array —
+     * so Clause 8.8 passes while clicks still jump to the heading.
      */
     private static int buildOutlineFromHeadings(PdfDocument pdfDoc,
                                                 List<DocumentParagraph> paragraphs,
@@ -739,13 +746,14 @@ public final class ITextTaggedPDF {
         if (headingBookmarks == null || headingBookmarks.isEmpty()) return 0;
         // createNew=true — otherwise getOutlines(false) is null and no outline is ever written.
         com.itextpdf.kernel.pdf.PdfOutline rootOutline = pdfDoc.getOutlines(true);
+        PdfNameTree namedDests = pdfDoc.getCatalog().getNameTree(PdfName.Dests);
         // Nest H2 under H1, H3 under H2, etc.
         Deque<Integer> levelStack = new ArrayDeque<>();
         Deque<com.itextpdf.kernel.pdf.PdfOutline> nodeStack = new ArrayDeque<>();
         int count = 0;
         for (int i = 0; i < paragraphs.size(); i++) {
             HeadingBookmark hb = headingBookmarks.get(i);
-            if (hb == null) continue;
+            if (hb == null || hb.structElem == null) continue;
             DocumentParagraph p = paragraphs.get(i);
             String content = p.getContent() != null ? p.getContent().trim() : "";
             if (content.isEmpty()) continue;
@@ -761,14 +769,19 @@ public final class ITextTaggedPDF {
                     nodeStack.isEmpty() ? rootOutline : nodeStack.peekLast();
             com.itextpdf.kernel.pdf.PdfOutline child = parent.addOutline(title);
 
-            // Navigable page destination (primary /Dest).
+            String destName = "aura_heading_" + (count + 1);
+            PdfDictionary destDict = new PdfDictionary();
+            // /SD — required by PDF/UA-2 Clause 8.8
+            destDict.put(PdfName.SD,
+                    PdfStructureDestination.createFitH(hb.structElem, hb.topPt).getPdfObject());
+            // /D — page FitH so viewers that ignore structure destinations still navigate
             if (hb.pageNumber >= 1 && hb.pageNumber <= pdfDoc.getNumberOfPages()) {
                 PdfPage destPage = pdfDoc.getPage(hb.pageNumber);
-                child.addDestination(PdfExplicitDestination.createFitH(destPage, hb.topPt));
-            } else if (hb.structElem != null) {
-                // Fallback if page index is somehow invalid.
-                child.addDestination(PdfStructureDestination.createFit(hb.structElem));
+                destDict.put(PdfName.D,
+                        PdfExplicitDestination.createFitH(destPage, hb.topPt).getPdfObject());
             }
+            namedDests.addEntry(destName, destDict);
+            child.addDestination(new PdfStringDestination(destName));
 
             levelStack.addLast(level);
             nodeStack.addLast(child);

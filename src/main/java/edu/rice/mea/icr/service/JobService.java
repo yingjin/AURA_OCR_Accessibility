@@ -40,6 +40,12 @@ public class JobService {
         public boolean ocrDigitalBorn;
         /** When true, Azure prebuilt-layout is called with DocumentAnalysisFeature.FORMULAS. */
         public boolean enableFormulas;
+        /** When true, generate figure alt text before PDF/UA tagging. */
+        public boolean enableAltText;
+        /** openai | gemini | claude */
+        public String altTextProvider;
+        /** Optional model override for the selected provider. */
+        public String altTextModel;
 
         public Job(String jobId, int userId, String serviceName, String projectName) {
             this.jobId = jobId;
@@ -93,16 +99,22 @@ public class JobService {
     }
 
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files, boolean forceRefresh) {
-        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, null, false, false);
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, null, false, false, false, null, null);
     }
 
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
                             boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn) {
-        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices, ocrDigitalBorn, false);
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices, ocrDigitalBorn, false, false, null, null);
     }
 
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
                             boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas) {
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices, ocrDigitalBorn, enableFormulas, false, null, null);
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
+                            boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas,
+                            boolean enableAltText, String altTextProvider, String altTextModel) {
         String jobId = UUID.randomUUID().toString();
         String proj = projectName != null && !projectName.isBlank() ? projectName.trim() : null;
         Job job = new Job(jobId, userId, serviceName, proj);
@@ -110,6 +122,9 @@ public class JobService {
         job.pipelineServices = pipelineServices;
         job.ocrDigitalBorn = ocrDigitalBorn;
         job.enableFormulas = enableFormulas;
+        job.enableAltText = enableAltText;
+        job.altTextProvider = altTextProvider != null && !altTextProvider.isBlank() ? altTextProvider.trim() : null;
+        job.altTextModel = altTextModel != null && !altTextModel.isBlank() ? altTextModel.trim() : null;
         jobs.put(jobId, job);
 
         JobPayload payload;

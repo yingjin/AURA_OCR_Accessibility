@@ -9,7 +9,7 @@ It ships as:
 
 This repository is intended for researchers, digital library practitioners, and developers who need reproducible document-understanding and accessibility remediation workflows.
 
-> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI) require your own keys—see [Required vs optional services](#required-vs-optional-services). A 2–4 page paper outline is in [`docs/JCDL.md`](docs/JCDL.md).
+> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI / Gemini / Claude) require your own keys—see [Required vs optional services](#required-vs-optional-services). A 2–4 page paper outline is in [`docs/JCDL.md`](docs/JCDL.md).
 
 ---
 
@@ -41,7 +41,7 @@ This repository is intended for researchers, digital library practitioners, and 
 | OCR & layout | Azure Document Intelligence for text, tables, and layout JSON |
 | Searchable PDFs | Overlay OCR text into PDF (AURA pipeline and/or Azure searchable PDF) |
 | Formula enhancement | Optional Mathpix merge into layout JSON |
-| Figure alt text | Optional OpenAI vision alt text for PDF/UA tagging |
+| Figure alt text | Optional OpenAI / Gemini / Claude vision alt text for PDF/UA tagging (opt-in) |
 | Accessible PDFs | PDF/UA-2 style tagged PDFs via iText |
 | Accessibility reports | veraPDF-based reports |
 | Batch / pipeline | `runPipeline` orchestrates multi-step remediation |
@@ -74,7 +74,9 @@ Storage layout per authenticated user:
 {doci.baseDIR}/{username}/
 ├── projects/{projectName}/          # Batch project inputs
 │   ├── *.pdf
-│   ├── layoutJson/
+│   ├── layoutJson/                  # Azure / Mathpix-enhanced layout JSON
+│   ├── formulaCrops/                # Formula crop PDFs + mapping sidecars
+│   ├── mathpixDocs/                 # Mathpix-generated Word (*.docx)
 │   ├── searchablePDF/               # Includes Tagged-*.pdf
 │   ├── json/
 │   └── accessibilityReports/
@@ -122,7 +124,7 @@ psql --version
 | **PostgreSQL** | `doci.url`, `doci.username`, `doci.password` | Login, authorization, usage logs |
 | **Local disk** | `doci.baseDIR` | All file I/O |
 | Mathpix (optional) | `doci.mathpix.api_key` (+ optional `doci.mathpix.app_id`) | Formula enhancement / Mathpix JSON |
-| OpenAI (optional) | `doci.openai.api_key` | Figure alt text during tagging |
+| OpenAI / Gemini / Claude (optional) | `doci.openai.api_key` / `doci.gemini.api_key` / `doci.claude.api_key`; `doci.alttext.default-provider` | Figure alt text during tagging (opt-in in UI) |
 | Azure Computer Vision | `docv.*` | Legacy / unused by current core paths—safe to leave as placeholders |
 
 Without Azure Document Intelligence you can still start the app and log in, but document processing will fail.
@@ -192,7 +194,7 @@ doci.username=pcast
 doci.password=YOUR_LOCAL_DB_PASSWORD
 ```
 
-Optional Mathpix / OpenAI (see the example files for full keys).
+Optional Mathpix / OpenAI / Gemini / Claude (see the example files for full keys).
 
 **Local overlay** (keep production `application.properties` on a server, use local overrides on a laptop):
 
@@ -286,7 +288,9 @@ cd frontend && npm run build
 | Path under project | Contents |
 |--------------------|----------|
 | `*.pdf` (root of project) | Source documents |
-| `layoutJson/` | Layout / structure JSON from Document Intelligence (+ Mathpix merges) |
+| `layoutJson/` | Layout / structure JSON from Document Intelligence (+ Mathpix merges). Used by Layout Visualization. |
+| `formulaCrops/` | Formula crop PDFs (`*_formula_p*.pdf`), `.formula-crops.mapping.json`, and crop Mathpix JSON caches |
+| `mathpixDocs/` | Mathpix-generated Word documents (`*.docx`) |
 | `searchablePDF/` | Searchable and `Tagged-*.pdf` outputs |
 | `json/` | OCR JSON (text-oriented) |
 | `accessibilityReports/` | Accessibility / veraPDF reports |
@@ -303,7 +307,7 @@ cd frontend && npm run build
 | `getAzureSearchablePDF` | Get Azure Searchable PDF | Azure API searchable PDF |
 | `getLayoutJson` | Get Layout JSON | Tables, formulas, regions |
 | `enhanceLayoutJsonWithMathpixIfPossible` | Enhance Layout JSON (Mathpix) | Needs Mathpix key |
-| `taggingPdf` | Get Accessible PDF (PDF/UA-2) | Optional OpenAI for figure alt text |
+| `taggingPdf` | Get Accessible PDF (PDF/UA-2) | Optional vision LLM for figure alt text (opt-in) |
 | `generateAccessibilityReport` | Generate Accessibility Report | veraPDF |
 | `loadToDB` | Load to DB | Persist page text |
 | `detectDigitalBorn` | Detect digital-born PDFs (CSV) | Classification report |
@@ -380,7 +384,7 @@ Structured citation metadata: [`CITATION.cff`](CITATION.cff).
 ## Ethics & third-party terms
 
 - Do not upload documents you are not authorized to process.
-- Azure, Mathpix, and OpenAI process submitted document content under **their** terms and privacy policies; configure retention and region appropriately for your institution.
+- Azure, Mathpix, OpenAI, Gemini, and Claude process submitted document content under **their** terms and privacy policies; configure retention and region appropriately for your institution.
 - Human-subject or sensitive materials may require IRB / institutional approval under [ACM research ethics](https://www.acm.org/code-of-ethics) expectations (as referenced by [JCDL 2026 Call for Resources](https://2026.jcdl.org/call-for-resources/)).
 - Rotate any API keys that were ever committed or shared; keep secrets only in gitignored property files or a secret manager.
 

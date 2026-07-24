@@ -32,6 +32,9 @@ public class MathpixService {
 
     private static final Logger log = LoggerFactory.getLogger(MathpixService.class);
 
+    /** Sibling of {@code layoutJson/}: Mathpix-generated Word documents (*.docx). */
+    public static final String MATHPIX_DOCS_DIR = "mathpixDocs";
+
     private final DocIntelligenceProperties properties;
     private final ObjectMapper objectMapper;
     private final RestTemplate restTemplate;
@@ -150,7 +153,9 @@ public class MathpixService {
     private void writeDocxResultFile(File pdfFile, String filenameSuffix, Path layoutJsonDir, String pdfId) throws IOException {
         String baseName = stripExtension(pdfFile.getName());
         String fileName = baseName + "_" + filenameSuffix + ".docx";
-        Path targetPath = layoutJsonDir.resolve(fileName);
+        Path docsDir = resolveMathpixDocsDir(layoutJsonDir);
+        Files.createDirectories(docsDir);
+        Path targetPath = docsDir.resolve(fileName);
 
         String docxUrl = properties.getMathpix().getApiPdfUrl() + "/" + pdfId + ".docx";
         HttpEntity<Void> requestEntity = new HttpEntity<>(buildAuthHeaders());
@@ -163,6 +168,21 @@ public class MathpixService {
         byte[] bytes = response.getBody();
         Files.write(targetPath, bytes);
         log.info("Saved Mathpix DOCX for '{}' pages '{}' to {}", pdfFile.getName(), filenameSuffix, targetPath);
+    }
+
+    /**
+     * Resolves {@code mathpixDocs/} next to the working tree root that holds {@code layoutJson/}
+     * or {@code formulaCrops/} (both are siblings under the user/project directory).
+     */
+    public static Path resolveMathpixDocsDir(Path layoutOrCropsDir) {
+        if (layoutOrCropsDir == null) {
+            throw new IllegalArgumentException("layoutOrCropsDir must not be null");
+        }
+        Path parent = layoutOrCropsDir.getParent();
+        if (parent == null) {
+            return layoutOrCropsDir.resolve(MATHPIX_DOCS_DIR);
+        }
+        return parent.resolve(MATHPIX_DOCS_DIR);
     }
 
     private String submitPdf(File pdfFile, String pageSpec) {
