@@ -1,6 +1,6 @@
 # Sample results
 
-Example inputs and AURA outputs for JCDL review. Large binaries are omitted so the repository stays under GitHub’s file-size limits.
+Example inputs and AURA outputs for review.
 
 | Sample | Original | Tagged PDF | veraPDF report |
 |--------|----------|------------|----------------|

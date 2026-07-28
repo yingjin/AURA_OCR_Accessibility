@@ -95,6 +95,81 @@ public class DocLayoutService {
     }
 
     /**
+     * Sidecar marker written next to a layout JSON that was produced with Azure
+     * {@link DocumentAnalysisFeature#FORMULAS}. Distinguishes "analyzed with the
+     * formulas feature but this doc has no math" from "old cache from a
+     * formulas-off run" (which yields tagged PDFs with no Formula tags).
+     */
+    public static File formulasFeatureMarker(File layoutJsonFile) {
+        if (layoutJsonFile == null) return null;
+        return new File(layoutJsonFile.getPath() + ".formulas-enabled");
+    }
+
+    public static void markFormulasFeatureEnabled(File layoutJsonFile) {
+        File marker = formulasFeatureMarker(layoutJsonFile);
+        if (marker == null) return;
+        try {
+            if (!marker.exists()) {
+                Files.writeString(marker.toPath(), "formulas\n");
+            }
+        } catch (IOException e) {
+            LoggerFactory.getLogger(DocLayoutService.class)
+                    .warn("Could not write formulas feature marker {}: {}", marker, e.getMessage());
+        }
+    }
+
+    public static boolean wasProducedWithFormulasFeature(File layoutJsonFile) {
+        File marker = formulasFeatureMarker(layoutJsonFile);
+        if (marker != null && marker.isFile()) return true;
+        // Upgrade path: older caches that already contain formula regions were
+        // produced with FORMULAS even though no marker file exists yet.
+        if (layoutJsonHasAnyFormulaRegions(layoutJsonFile)) {
+            markFormulasFeatureEnabled(layoutJsonFile);
+            return true;
+        }
+        return false;
+    }
+
+    /** True if the layout JSON contains at least one formula region (page or doc level). */
+    public static boolean layoutJsonHasAnyFormulaRegions(File layoutJsonFile) {
+        if (layoutJsonFile == null || !layoutJsonFile.isFile() || layoutJsonFile.length() == 0) return false;
+        try {
+            String text = Files.readString(layoutJsonFile.toPath());
+            // Fast path: Azure emits "formulas":[ with at least one object.
+            int idx = 0;
+            while ((idx = text.indexOf("\"formulas\"", idx)) >= 0) {
+                int colon = text.indexOf(':', idx + 10);
+                if (colon < 0) break;
+                int i = colon + 1;
+                while (i < text.length() && Character.isWhitespace(text.charAt(i))) i++;
+                if (i < text.length() && text.charAt(i) == '[') {
+                    int j = i + 1;
+                    while (j < text.length() && Character.isWhitespace(text.charAt(j))) j++;
+                    if (j < text.length() && text.charAt(j) == '{') return true;
+                }
+                idx = i;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Deletes layout JSON and its formulas-feature marker if present. */
+    public static void deleteLayoutJsonAndMarker(File layoutJsonFile) {
+        if (layoutJsonFile == null) return;
+        if (layoutJsonFile.isFile() && !layoutJsonFile.delete()) {
+            LoggerFactory.getLogger(DocLayoutService.class)
+                    .warn("Could not delete layout JSON {}", layoutJsonFile.getAbsolutePath());
+        }
+        File marker = formulasFeatureMarker(layoutJsonFile);
+        if (marker != null && marker.isFile() && !marker.delete()) {
+            LoggerFactory.getLogger(DocLayoutService.class)
+                    .warn("Could not delete formulas marker {}", marker.getAbsolutePath());
+        }
+    }
+
+    /**
      * Analyzes all documents in the project folder with the layout model and writes
      * each result to a JSON file under username/projectname/layoutJson/. Skips files that already have layout JSON.
      */
@@ -159,6 +234,9 @@ public class DocLayoutService {
                     AnalyzeResult analyzeResult = poller.getFinalResult();
                     try (FileOutputStream os = new FileOutputStream(outPath)) {
                         analyzeResult.toJson(os);
+                    }
+                    if (enableFormulas) {
+                        markFormulasFeatureEnabled(new File(outPath));
                     }
                     // Log successful processing
                     usageLogService.logUsage(userId, fileName, "completed", filesize, projectName, "getLayoutJson");
@@ -240,8 +318,15 @@ public class DocLayoutService {
         }
         File layoutFile = new File(layoutDir, sourceFile.getName() + ".json").getAbsoluteFile();
         if (layoutFile.exists()) {
-            logger.info("getOrCreateLayoutJsonForFile: using existing layout JSON at {}", layoutFile.getAbsolutePath());
-            return layoutFile;
+            // Stale cache: layout produced without FORMULAS cannot emit Formula tags.
+            if (enableFormulas && !wasProducedWithFormulasFeature(layoutFile)) {
+                logger.info("getOrCreateLayoutJsonForFile: enableFormulas=true but {} has no formulas-feature marker — regenerating from Azure",
+                        layoutFile.getName());
+                deleteLayoutJsonAndMarker(layoutFile);
+            } else {
+                logger.info("getOrCreateLayoutJsonForFile: using existing layout JSON at {}", layoutFile.getAbsolutePath());
+                return layoutFile;
+            }
         }
         logger.info("getOrCreateLayoutJsonForFile: fetching layout from Azure and saving to {}", layoutFile.getAbsolutePath());
         String fileName = sourceFile.getName();
@@ -264,6 +349,7 @@ public class DocLayoutService {
                     logger.info("getOrCreateLayoutJsonForFile: {} has {} pages, {} bytes; using chunked analyzer ({} pages/chunk)",
                             fileName, pageCount, filesize, pagesPerChunk);
                     chunkedAnalyzer.analyzeAndMerge(sourceFile, layoutFile, pagesPerChunk, enableFormulas);
+                    if (enableFormulas) markFormulasFeatureEnabled(layoutFile);
                     usageLogService.logUsage(userId, fileName, "completed", filesize, projectName, "getLayoutJson");
                     return layoutFile;
                 }
@@ -284,6 +370,7 @@ public class DocLayoutService {
             try (FileOutputStream os = new FileOutputStream(layoutFile)) {
                 analyzeResult.toJson(os);
             }
+            if (enableFormulas) markFormulasFeatureEnabled(layoutFile);
             logger.info("getOrCreateLayoutJsonForFile: saved layout JSON to {}", layoutFile.getAbsolutePath());
             usageLogService.logUsage(userId, fileName, "completed", filesize, projectName, "getLayoutJson");
             return layoutFile;
@@ -344,6 +431,9 @@ public class DocLayoutService {
                 String outputPath = userLayoutJsonDir + outputFileName;
                 try (FileOutputStream os = new FileOutputStream(outputPath)) {
                     analyzeResult.toJson(os);
+                }
+                if (enableFormulas) {
+                    markFormulasFeatureEnabled(new File(outputPath));
                 }
                 result.put("filePath", outputPath);
                 usageLogService.logUsage(userId, originalFileName, "completed", filesize, null, "getLayoutJson");
@@ -508,7 +598,9 @@ public class DocLayoutService {
         if (sourceFile == null || layoutDir == null || !layoutDir.isDirectory()) return;
         String fileName = sourceFile.getName();
         deleteIfExists(new File(layoutDir, fileName + ".json"));
+        deleteIfExists(DocLayoutService.formulasFeatureMarker(new File(layoutDir, fileName + ".json")));
         deleteIfExists(new File(layoutDir, buildEnhancedLayoutJsonName(fileName)));
+        deleteIfExists(DocLayoutService.formulasFeatureMarker(new File(layoutDir, buildEnhancedLayoutJsonName(fileName))));
         File[] related = layoutDir.listFiles((d, n) -> n != null && n.startsWith(fileName));
         if (related != null) {
             for (File f : related) {

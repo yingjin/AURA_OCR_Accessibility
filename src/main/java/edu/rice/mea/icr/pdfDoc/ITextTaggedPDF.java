@@ -17,16 +17,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.itextpdf.io.font.FontProgramFactory;
 import com.itextpdf.io.font.PdfEncodings;
+import com.itextpdf.io.image.ImageData;
 import com.itextpdf.io.image.ImageDataFactory;
 import com.itextpdf.kernel.font.PdfFont;
 import com.itextpdf.kernel.font.PdfFontFactory;
 import com.itextpdf.kernel.geom.PageSize;
+import com.itextpdf.kernel.geom.Rectangle;
 import com.itextpdf.kernel.pdf.PdfArray;
 import com.itextpdf.kernel.pdf.PdfDictionary;
 import com.itextpdf.kernel.pdf.PdfDocument;
+import com.itextpdf.kernel.pdf.PdfIndirectReference;
 import com.itextpdf.kernel.pdf.PdfName;
 import com.itextpdf.kernel.pdf.PdfNameTree;
+import com.itextpdf.kernel.pdf.PdfNumber;
 import com.itextpdf.kernel.pdf.PdfPage;
+import com.itextpdf.kernel.pdf.PdfReader;
+import com.itextpdf.kernel.pdf.PdfStream;
 import com.itextpdf.kernel.pdf.PdfString;
 import com.itextpdf.kernel.pdf.PdfVersion;
 import com.itextpdf.kernel.pdf.PdfViewerPreferences;
@@ -47,6 +53,7 @@ import com.itextpdf.kernel.pdf.tagging.StandardRoles;
 import com.itextpdf.kernel.pdf.tagutils.TagStructureContext;
 import com.itextpdf.kernel.pdf.tagutils.DefaultAccessibilityProperties;
 import com.itextpdf.kernel.pdf.tagutils.TagTreePointer;
+import com.itextpdf.kernel.pdf.xobject.PdfFormXObject;
 import com.itextpdf.kernel.xmp.XMPException;
 import com.itextpdf.kernel.xmp.XMPMetaFactory;
 import java.util.regex.Pattern;
@@ -56,6 +63,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.Files;
@@ -64,10 +73,20 @@ import java.util.*;
 /**
  * Creates a tagged PDF (PDF/UA-2, PDF 2.0) from a source file and an Azure Layout JSON.
  *
- * For each page the original scan is placed as a decorative background artifact
- * (not a tagged Figure — avoids "Page N" alt text masking content figures).
- * Then, using the low-level PdfCanvas + TagTreePointer API, each element from
- * the low-level PdfCanvas + TagTreePointer API, each element from the layout model
+ * For each page a decorative background artifact is placed (not a tagged Figure —
+ * avoids "Page N" alt text masking content figures):
+ * <ul>
+ *   <li><b>Digital-born PDFs</b> — original page content is copied as a Form XObject
+ *       (vector text/fonts/images preserved) so output size stays close to the source.</li>
+ *   <li><b>PDF sources</b> — each page is copied as a {@link PdfFormXObject}
+ *       so original image encodings (JPEG, JPEG 2000, CCITT, JBIG2, …) are kept
+ *       byte-for-byte; no re-rasterize/re-encode.</li>
+ *   <li><b>TIFF image sources</b> — converted to a PNG raster (TIFF is not
+ *       kept as a PDF image filter).</li>
+ *   <li><b>Other image sources</b> (JPEG/PNG/JP2, …) — embedded with their
+ *       original bytes when possible.</li>
+ * </ul>
+ * Then, using the low-level PdfCanvas + TagTreePointer API, each element from the layout model
  * is written as invisible text at word-level precision inside the correct structure tag:
  *
  *   paragraphs → H1 / H2 / H / P / FENote / Caption / Code / L / LI / TOCI
@@ -85,7 +104,8 @@ public final class ITextTaggedPDF {
 
     private static final Logger log = LoggerFactory.getLogger(ITextTaggedPDF.class);
 
-    private static final float RENDER_DPI   = 150f;
+    /** DPI for content-figure crops only (decorative PDF backgrounds reuse originals). */
+    private static final float FIGURE_CROP_DPI = 150f;
     private static final float PT_PER_IN    = 72f;
     private static final float DEFAULT_W_IN = 8.5f;
     private static final float DEFAULT_H_IN = 11.0f;
@@ -140,12 +160,6 @@ public final class ITextTaggedPDF {
         List<DocumentParagraph> paragraphs = result.getParagraphs();
         List<DocumentTable>     tables     = result.getTables();
         List<DocumentFigure>    figures    = result.getFigures();
-        // Render pages lazily one at a time.  Eagerly building a List<BufferedImage>
-        // OOMs on documents with large MediaBoxes (a 45-page doc at 2480×1753 PDF
-        // units / 150 DPI is ~3 GB of ARGB).  The renderer is closed in the finally
-        // block at the end of the page loop.
-        PageImageRenderer pageRenderer = PageImageRenderer.open(sourceFile);
-
         Map<Integer, List<DocumentParagraph>> parasByPage   = groupByFirstPage(paragraphs);
         Map<Integer, List<DocumentTable>>     tablesByPage  = groupTablesByPage(tables);
         Map<Integer, List<IndexedFigure>>     figuresByPage = groupIndexedFiguresByPage(figures);
@@ -155,6 +169,11 @@ public final class ITextTaggedPDF {
         PdfDocument pdfDoc = new PdfDocument(writer);
         pdfDoc.setTagged();
         registerPdf2NamespaceRoleMappings(pdfDoc);
+
+        // Backgrounds: Form XObject for digital-born, JPEG raster for scans.
+        // Opened after pdfDoc exists so Form XObjects can be copied into it.
+        // Closed in the finally block at the end of the page loop.
+        PageBackgroundProvider pageBackground = PageBackgroundProvider.open(sourceFile, pdfDoc);
 
         String title = sourceFile.getName().replaceAll("(?i)\\.[a-z]{2,5}$", "");
         pdfDoc.getDocumentInfo().setTitle(title);
@@ -209,30 +228,19 @@ public final class ITextTaggedPDF {
                 TagTreePointer tagPtr  = pdfDoc.getTagStructureContext().getAutoTaggingPointer();
                 tagPtr.setPageForTagging(pdfPage);
 
-                // ── background scan (untagged backdrop — not in structure tree) ──
-                // The full-page image is only a visual carrier; real content lives in
-                // the structure tree.  Tagging it as Figure alt="Page N" makes Adobe
-                // report that generic alt for photos embedded in the scan (e.g. Augustine
-                // portrait on page 2) instead of the OpenAI alt on the content Figure.
-                BufferedImage pageImage = pageRenderer.render(i);
+                // ── decorative background (untagged backdrop — not in structure tree) ──
+                // Visual carrier only; real accessible content lives in the structure tree.
+                // Must NOT become a structure-tree <Figure alt="Page N"> (wrong alt for
+                // embedded photos). Digital-born: Form XObject. Scans: JPEG raster.
+                PdfCanvas bgCanvas = new PdfCanvas(
+                        pdfPage.newContentStreamBefore(), pdfPage.getResources(), pdfDoc);
+                pageBackground.drawDecorativeBackground(bgCanvas, i, pageW, pageH);
+                bgCanvas.release();
+
+                // Raster only when this page has content figures that may need a crop.
                 byte[] pageScanPng = null;
-                if (pageImage != null) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    ImageIO.write(pageImage, "PNG", baos);
-                    pageScanPng = baos.toByteArray();
-                    // Decorative full-page scan: marked as Artifact on a stream behind
-                    // tagged content.  Must NOT be left untagged (Acrobat "Tagged content")
-                    // and must NOT become a structure-tree <Figure alt="Page N"> (wrong alt
-                    // for embedded photos and skipped equations on formula pages).
-                    PdfCanvas bgCanvas = new PdfCanvas(
-                            pdfPage.newContentStreamBefore(), pdfPage.getResources(), pdfDoc);
-                    bgCanvas.openTag(decorativeBackgroundArtifact());
-                    bgCanvas.addImageWithTransformationMatrix(
-                            ImageDataFactory.create(pageScanPng),
-                            pageW, 0f, 0f, pageH, 0f, 0f);
-                    bgCanvas.closeTag();
-                    bgCanvas.release();
-                    pageImage = null;
+                if (!figuresByPage.getOrDefault(pageNum, Collections.emptyList()).isEmpty()) {
+                    pageScanPng = pageBackground.pageRasterForFigureCrop(i);
                 }
 
                 // Classify paragraphs for richer role resolution
@@ -648,57 +656,707 @@ public final class ITextTaggedPDF {
                 log.warn("Tagged PDF: bookmark generation failed", outlineEx);
             }
         } finally {
-            try { pageRenderer.close(); } catch (Exception ignored) {}
+            try { pageBackground.close(); } catch (Exception ignored) {}
             pdfDoc.close();
         }
         return true;
     }
 
     /**
-     * Renders source-file pages on demand and caches nothing.  Eager rendering of
-     * a 45-page PDF at 150 DPI ARGB into a List&lt;BufferedImage&gt; OOMs at
-     * default heap; this lets one page be GC'd before the next is rendered.
+     * Supplies decorative page backgrounds for tagged PDF generation.
+     * <ul>
+     *   <li>PDF → {@link PdfFormXObject} copy (reuses original image encodings).
+     *       Unembedded rendering fonts are rembedded for PDF/UA-2; pages that still
+     *       cannot embed, or that use Unicode-unsafe math fonts (e.g. CMEX), fall
+     *       back to a PNG raster.</li>
+     *   <li>TIFF → PNG raster.</li>
+     *   <li>Other images → embed original file bytes when possible.</li>
+     * </ul>
+     * Does <em>not</em> call {@link PdfTextLayerStripper}. Structure tags, invisible
+     * text, bookmarks, formulas, and alt text are independent of this backdrop.
      */
-    private static final class PageImageRenderer implements AutoCloseable {
-        private final PDDocument pdDoc;          // null for non-PDF sources
-        private final PDFRenderer renderer;
-        private final BufferedImage singleImage; // used for image sources (PNG, JPG…)
-        private final int pageCount;
+    private static final class PageBackgroundProvider implements AutoCloseable {
+        private enum Mode { FORM_XOBJECT, EMBEDDED_IMAGE }
 
-        private PageImageRenderer(PDDocument pdDoc, PDFRenderer renderer,
-                                  BufferedImage singleImage, int pageCount) {
-            this.pdDoc = pdDoc;
-            this.renderer = renderer;
+        private final Mode mode;
+        private final File sourceFile;
+        private final PdfDocument sourcePdf;       // FORM_XOBJECT
+        private final PdfDocument destPdf;         // FORM_XOBJECT target
+        private final byte[] embeddedImageBytes;   // EMBEDDED_IMAGE
+        private final BufferedImage singleImage;   // figure-crop fallback for images
+        private final int pageCount;
+        /** Shared font programs keyed by style (e.g. {@code times-bold}). */
+        private final Map<String, FontProgramRef> rembeddedFontFiles = new HashMap<>();
+        private int rembeddedFontCount;
+        private int rasterFallbackPages;
+        /** Lazy PDFBox render for figure crops / Form fallback. */
+        private PDDocument cropPdDoc;
+        private PDFRenderer cropRenderer;
+
+        private PageBackgroundProvider(Mode mode, File sourceFile,
+                                       PdfDocument sourcePdf, PdfDocument destPdf,
+                                       byte[] embeddedImageBytes, BufferedImage singleImage,
+                                       int pageCount) {
+            this.mode = mode;
+            this.sourceFile = sourceFile;
+            this.sourcePdf = sourcePdf;
+            this.destPdf = destPdf;
+            this.embeddedImageBytes = embeddedImageBytes;
             this.singleImage = singleImage;
             this.pageCount = pageCount;
         }
 
-        static PageImageRenderer open(File sourceFile) throws IOException {
-            String name = sourceFile.getName().toLowerCase();
+        static PageBackgroundProvider open(File sourceFile, PdfDocument destPdf) throws IOException {
+            String name = sourceFile.getName().toLowerCase(Locale.ROOT);
             if (name.endsWith(".pdf")) {
-                byte[] raw      = Files.readAllBytes(sourceFile.toPath());
-                byte[] stripped = PdfTextLayerStripper.stripTextLayer(raw);
-                byte[] bytes    = stripped != null ? stripped : raw;
-                PDDocument doc  = PDDocument.load(bytes);
-                return new PageImageRenderer(doc, new PDFRenderer(doc), null,
-                        doc.getNumberOfPages());
+                PdfDocument src = new PdfDocument(new PdfReader(sourceFile.getAbsolutePath()));
+                log.info("Tagged PDF backgrounds: Form XObject reuse (original encodings) ({})",
+                        sourceFile.getName());
+                return new PageBackgroundProvider(Mode.FORM_XOBJECT, sourceFile, src, destPdf,
+                        null, null, src.getNumberOfPages());
             }
-            BufferedImage img = ImageIO.read(sourceFile);
-            return new PageImageRenderer(null, null, img, img != null ? 1 : 0);
+
+            // Image sources: reuse original bytes except TIFF → PNG raster.
+            if (isTiffFileName(name)) {
+                BufferedImage img = ImageIO.read(sourceFile);
+                if (img == null) {
+                    throw new IOException("Could not read TIFF image: " + sourceFile.getName());
+                }
+                byte[] jp2 = encodeLosslessJpeg2000(img);
+                log.info("Tagged PDF backgrounds: TIFF → PNG raster ({})", sourceFile.getName());
+                return new PageBackgroundProvider(Mode.EMBEDDED_IMAGE, sourceFile, null, destPdf,
+                        jp2, img, 1);
+            }
+
+            byte[] raw = Files.readAllBytes(sourceFile.toPath());
+            BufferedImage img = ImageIO.read(new ByteArrayInputStream(raw));
+            log.info("Tagged PDF backgrounds: embed original image bytes ({})", sourceFile.getName());
+            return new PageBackgroundProvider(Mode.EMBEDDED_IMAGE, sourceFile, null, destPdf,
+                    raw, img, 1);
         }
 
-        BufferedImage render(int pageIdx) throws IOException {
-            if (pageIdx < 0 || pageIdx >= pageCount) return null;
-            if (renderer != null) {
-                return renderer.renderImageWithDPI(pageIdx, RENDER_DPI);
+        void drawDecorativeBackground(PdfCanvas bgCanvas, int pageIdx,
+                                      float pageW, float pageH) throws IOException {
+            if (pageIdx < 0 || pageIdx >= pageCount) return;
+            bgCanvas.openTag(decorativeBackgroundArtifact());
+            try {
+                switch (mode) {
+                    case FORM_XOBJECT -> {
+                        PdfPage srcPage = sourcePdf.getPage(pageIdx + 1);
+                        PdfFormXObject form = srcPage.copyAsFormXObject(destPdf);
+                        String rasterReason = formXObjectRasterReason(form);
+                        if (rasterReason == null) {
+                            bgCanvas.addXObjectFittedIntoRectangle(
+                                    form, new Rectangle(0, 0, pageW, pageH));
+                        } else {
+                            rasterFallbackPages++;
+                            log.warn("Tagged PDF: page {} {}; using PNG raster background",
+                                    pageIdx + 1, rasterReason);
+                            ensureCropRenderer();
+                            BufferedImage img = cropRenderer.renderImageWithDPI(
+                                    pageIdx, FIGURE_CROP_DPI);
+                            addRasterBackground(bgCanvas, encodeLosslessJpeg2000(img), pageW, pageH);
+                        }
+                    }
+                    case EMBEDDED_IMAGE -> {
+                        if (embeddedImageBytes == null || embeddedImageBytes.length == 0) return;
+                        addRasterBackground(bgCanvas, embeddedImageBytes, pageW, pageH);
+                    }
+                }
+            } finally {
+                bgCanvas.closeTag();
             }
-            return singleImage;
+        }
+
+        /**
+         * @return {@code null} if the Form XObject is safe to reuse; otherwise a short
+         *         reason to rasterize (unembedded fonts or PDF/UA Unicode hazards)
+         */
+        private String formXObjectRasterReason(PdfFormXObject form) {
+            PdfDictionary formDict = form.getPdfObject();
+            if (formDict == null) return null;
+            PdfDictionary resources = formDict.getAsDictionary(PdfName.Resources);
+            harvestEmbeddedFontPrograms(resources, new HashSet<>());
+            if (!rembedMissingFontPrograms(resources, new HashSet<>())) {
+                return "has unembedded fonts that could not be rembedded";
+            }
+            String hazard = findPdfUaUnicodeHazardFont(resources, new HashSet<>());
+            if (hazard != null) {
+                return "has PDF/UA-unsafe math/symbol font " + hazard;
+            }
+            return null;
+        }
+
+        /**
+         * Finds fonts whose glyphs commonly lack Unicode or map to PUA (e.g. CMEX10),
+         * which fail PDF/UA-2 §§8.4.5.8 / 8.4.3 when left as vector Form content.
+         */
+        private String findPdfUaUnicodeHazardFont(PdfDictionary resources,
+                                                  Set<PdfIndirectReference> visited) {
+            if (resources == null) return null;
+            PdfDictionary fonts = resources.getAsDictionary(PdfName.Font);
+            if (fonts != null) {
+                for (PdfName fontKey : new ArrayList<>(fonts.keySet())) {
+                    PdfDictionary font = fonts.getAsDictionary(fontKey);
+                    if (font == null) continue;
+                    PdfIndirectReference ref = font.getIndirectReference();
+                    if (ref != null && !visited.add(ref)) continue;
+                    String base = baseFontName(font);
+                    if (isPdfUaUnicodeHazardFont(base)) return base;
+                    if (PdfName.Type0.equals(font.getAsName(PdfName.Subtype))) {
+                        PdfArray descendants = font.getAsArray(PdfName.DescendantFonts);
+                        if (descendants != null && !descendants.isEmpty()) {
+                            PdfDictionary cid = descendants.getAsDictionary(0);
+                            if (cid != null) {
+                                String cidBase = baseFontName(cid);
+                                if (isPdfUaUnicodeHazardFont(cidBase)) {
+                                    return cidBase != null ? cidBase : base;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            PdfDictionary xobjects = resources.getAsDictionary(PdfName.XObject);
+            if (xobjects != null) {
+                for (PdfName xoKey : new ArrayList<>(xobjects.keySet())) {
+                    PdfStream xo = xobjects.getAsStream(xoKey);
+                    if (xo == null || !PdfName.Form.equals(xo.getAsName(PdfName.Subtype))) continue;
+                    PdfIndirectReference ref = xo.getIndirectReference();
+                    if (ref != null && !visited.add(ref)) continue;
+                    String nested = findPdfUaUnicodeHazardFont(
+                            xo.getAsDictionary(PdfName.Resources), visited);
+                    if (nested != null) return nested;
+                }
+            }
+            return null;
+        }
+
+        private void harvestEmbeddedFontPrograms(PdfDictionary resources,
+                                                 Set<PdfIndirectReference> visited) {
+            if (resources == null) return;
+            PdfDictionary fonts = resources.getAsDictionary(PdfName.Font);
+            if (fonts != null) {
+                for (PdfName fontKey : new ArrayList<>(fonts.keySet())) {
+                    PdfDictionary font = fonts.getAsDictionary(fontKey);
+                    if (font == null) continue;
+                    PdfIndirectReference ref = font.getIndirectReference();
+                    if (ref != null && !visited.add(ref)) continue;
+                    indexFontProgramIfPresent(font);
+                    if (PdfName.Type0.equals(font.getAsName(PdfName.Subtype))) {
+                        PdfArray descendants = font.getAsArray(PdfName.DescendantFonts);
+                        if (descendants != null && !descendants.isEmpty()) {
+                            PdfDictionary cid = descendants.getAsDictionary(0);
+                            if (cid != null) indexFontProgramIfPresent(cid);
+                        }
+                    }
+                }
+            }
+            walkFormXObjectResources(resources, visited, true);
+        }
+
+        private boolean rembedMissingFontPrograms(PdfDictionary resources,
+                                                  Set<PdfIndirectReference> visited) {
+            if (resources == null) return true;
+            boolean ok = true;
+            PdfDictionary fonts = resources.getAsDictionary(PdfName.Font);
+            if (fonts != null) {
+                for (PdfName fontKey : new ArrayList<>(fonts.keySet())) {
+                    PdfDictionary font = fonts.getAsDictionary(fontKey);
+                    if (font == null) continue;
+                    PdfIndirectReference ref = font.getIndirectReference();
+                    if (ref != null && !visited.add(ref)) continue;
+                    if (!ensureSingleFontEmbedded(font)) ok = false;
+                }
+            }
+            if (!walkFormXObjectResources(resources, visited, false)) ok = false;
+            return ok;
+        }
+
+        /** @param harvestOnly when true, only index; when false, rembed and return success */
+        private boolean walkFormXObjectResources(PdfDictionary resources,
+                                                 Set<PdfIndirectReference> visited,
+                                                 boolean harvestOnly) {
+            boolean ok = true;
+            PdfDictionary xobjects = resources.getAsDictionary(PdfName.XObject);
+            if (xobjects == null) return true;
+            for (PdfName xoKey : new ArrayList<>(xobjects.keySet())) {
+                PdfStream xo = xobjects.getAsStream(xoKey);
+                if (xo == null) continue;
+                if (!PdfName.Form.equals(xo.getAsName(PdfName.Subtype))) continue;
+                PdfIndirectReference ref = xo.getIndirectReference();
+                if (ref != null && !visited.add(ref)) continue;
+                PdfDictionary nested = xo.getAsDictionary(PdfName.Resources);
+                if (harvestOnly) {
+                    harvestEmbeddedFontPrograms(nested, visited);
+                } else if (!rembedMissingFontPrograms(nested, visited)) {
+                    ok = false;
+                }
+            }
+            return ok;
+        }
+
+        private void indexFontProgramIfPresent(PdfDictionary fontOrCid) {
+            PdfDictionary fd = fontOrCid.getAsDictionary(PdfName.FontDescriptor);
+            if (fd == null) return;
+            FontProgramRef program = firstFontProgramRef(fd);
+            if (program == null) return;
+            String styleKey = fontStyleKey(baseFontName(fontOrCid));
+            String cacheKey = fontProgramCacheKey(styleKey, program.key());
+            if (cacheKey != null) {
+                rembeddedFontFiles.putIfAbsent(cacheKey, program);
+            }
+        }
+
+        private boolean ensureSingleFontEmbedded(PdfDictionary font) {
+            PdfName subtype = font.getAsName(PdfName.Subtype);
+            if (PdfName.Type3.equals(subtype)) return true;
+
+            if (PdfName.Type0.equals(subtype)) {
+                PdfArray descendants = font.getAsArray(PdfName.DescendantFonts);
+                if (descendants == null || descendants.isEmpty()) return true;
+                PdfDictionary cid = descendants.getAsDictionary(0);
+                return cid == null || embedFontProgram(cid, baseFontName(font));
+            }
+            return embedFontProgram(font, baseFontName(font));
+        }
+
+        private boolean embedFontProgram(PdfDictionary fontOrCid, String baseFont) {
+            if (hasEmbeddedFontProgram(fontOrCid)) return true;
+            // Standard 14 (e.g. Courier from an OCRed text layer) often have no FontDescriptor.
+            // PDF/UA allows missing FontFile when rendering mode is 3 (invisible); do not
+            // rasterize the whole page over these.
+            if (isPdfStandard14BaseFont(baseFont)) {
+                return true;
+            }
+            PdfDictionary fd = fontOrCid.getAsDictionary(PdfName.FontDescriptor);
+            if (fd == null) {
+                log.warn("Tagged PDF: cannot rembed font {} (no FontDescriptor)", baseFont);
+                return false;
+            }
+            PdfName neededKey = requiredFontFileKey(fontOrCid.getAsName(PdfName.Subtype));
+            String styleKey = fontStyleKey(baseFont);
+            String cacheKey = fontProgramCacheKey(styleKey, neededKey);
+            FontProgramRef program = cacheKey != null ? rembeddedFontFiles.get(cacheKey) : null;
+            if (program == null && styleKey != null
+                    && (neededKey == null || PdfName.FontFile2.equals(neededKey))) {
+                program = loadSystemFontProgram(styleKey,
+                        neededKey != null ? neededKey : PdfName.FontFile2);
+                if (program != null && cacheKey != null) {
+                    rembeddedFontFiles.put(cacheKey, program);
+                }
+            }
+            if (program == null) {
+                log.warn("Tagged PDF: no font program available for {}", baseFont);
+                return false;
+            }
+            fd.put(program.key(), program.stream());
+            rembeddedFontCount++;
+            return true;
+        }
+
+        private FontProgramRef loadSystemFontProgram(String styleKey, PdfName fontFileKey) {
+            File ttf = resolveSystemFontFile(styleKey);
+            if (ttf == null || !ttf.isFile()) return null;
+            try {
+                byte[] bytes = Files.readAllBytes(ttf.toPath());
+                PdfStream stream = (PdfStream) new PdfStream(bytes).makeIndirect(destPdf);
+                stream.put(PdfName.Length1, new PdfNumber(bytes.length));
+                log.info("Tagged PDF: rembedding {} from {}", styleKey, ttf.getAbsolutePath());
+                return new FontProgramRef(fontFileKey, stream);
+            } catch (Exception e) {
+                log.warn("Tagged PDF: failed reading font file {}: {}", ttf, e.toString());
+                return null;
+            }
+        }
+
+        /**
+         * Page raster for content-figure crops. Separate from the decorative
+         * background so Form XObject pages can still crop figures.
+         */
+        byte[] pageRasterForFigureCrop(int pageIdx) throws IOException {
+            if (pageIdx < 0 || pageIdx >= pageCount) return null;
+            BufferedImage img = switch (mode) {
+                case EMBEDDED_IMAGE -> singleImage;
+                case FORM_XOBJECT -> {
+                    ensureCropRenderer();
+                    yield cropRenderer.renderImageWithDPI(pageIdx, FIGURE_CROP_DPI);
+                }
+            };
+            if (img == null) return null;
+            return encodeLosslessJpeg2000(img);
+        }
+
+        private void ensureCropRenderer() throws IOException {
+            if (cropRenderer != null) return;
+            cropPdDoc = PDDocument.load(sourceFile);
+            cropRenderer = new PDFRenderer(cropPdDoc);
         }
 
         @Override
         public void close() throws IOException {
-            if (pdDoc != null) pdDoc.close();
+            if (mode == Mode.FORM_XOBJECT
+                    && (rembeddedFontCount > 0 || rasterFallbackPages > 0)) {
+                log.info("Tagged PDF fonts: rembedded {} FontDescriptor(s), "
+                                + "raster fallback on {} page(s) ({})",
+                        rembeddedFontCount, rasterFallbackPages, sourceFile.getName());
+            }
+            if (sourcePdf != null) sourcePdf.close();
+            if (cropPdDoc != null) cropPdDoc.close();
         }
+    }
+
+    private record FontProgramRef(PdfName key, PdfStream stream) {}
+
+    /**
+     * PDF Standard 14 base font names (with or without subset prefix). These often
+     * appear without a FontDescriptor / FontFile in OCR text layers.
+     */
+    private static boolean isPdfStandard14BaseFont(String baseFont) {
+        if (baseFont == null || baseFont.isBlank()) return false;
+        String n = baseFont.trim();
+        if (n.startsWith("/")) n = n.substring(1);
+        if (n.length() > 7 && n.charAt(6) == '+') n = n.substring(7);
+        return switch (n) {
+            case "Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique",
+                 "Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
+                 "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic",
+                 "Symbol", "ZapfDingbats" -> true;
+            default -> false;
+        };
+    }
+
+    private static String fontProgramCacheKey(String styleKey, PdfName fontFileKey) {
+        if (styleKey == null || fontFileKey == null) return null;
+        return styleKey + "|" + fontFileKey.getValue();
+    }
+
+    /**
+     * LaTeX math-extension / dingbat fonts whose glyphs often lack Unicode or land in
+     * PUA — PDF/UA-2 §§8.4.5.8 and 8.4.3 failures when kept as vector Form content.
+     */
+    private static boolean isPdfUaUnicodeHazardFont(String baseFont) {
+        if (baseFont == null || baseFont.isBlank()) return false;
+        String n = baseFont.trim();
+        if (n.startsWith("/")) n = n.substring(1);
+        if (n.length() > 7 && n.charAt(6) == '+') n = n.substring(7);
+        n = n.toLowerCase(Locale.ROOT).replace(" ", "").replace("-", "").replace(",", "");
+        // Computer Modern math extension (large delimiters, sums, …)
+        if (n.contains("cmex")) return true;
+        // Common symbol fonts with PUA / incomplete ToUnicode
+        if (n.contains("zapfdingbat") || n.contains("zdingbat") || n.contains("dingbat")) {
+            return true;
+        }
+        if (n.equals("symbol") || n.endsWith("symbol")) return true;
+        return false;
+    }
+
+    /**
+     * Which FontFile* entry a font subtype needs. VeraPDF treats a TrueType face with
+     * only FontFile3 (borrowed from a CID font) as still unembedded.
+     */
+    private static PdfName requiredFontFileKey(PdfName subtype) {
+        if (subtype == null) return PdfName.FontFile2;
+        if (PdfName.TrueType.equals(subtype) || PdfName.CIDFontType2.equals(subtype)) {
+            return PdfName.FontFile2;
+        }
+        if (PdfName.Type1.equals(subtype) || PdfName.MMType1.equals(subtype)) {
+            return PdfName.FontFile;
+        }
+        if (PdfName.CIDFontType0.equals(subtype)) {
+            return PdfName.FontFile3;
+        }
+        return PdfName.FontFile2;
+    }
+
+    private static boolean hasEmbeddedFontProgram(PdfDictionary fontOrCid) {
+        PdfDictionary fd = fontOrCid.getAsDictionary(PdfName.FontDescriptor);
+        if (fd == null) return false;
+        PdfName subtype = fontOrCid.getAsName(PdfName.Subtype);
+        // TrueType / CIDFontType2 require FontFile2; FontFile3 alone does not count for PDF/UA.
+        if (PdfName.TrueType.equals(subtype) || PdfName.CIDFontType2.equals(subtype)) {
+            return fd.getAsStream(PdfName.FontFile2) != null;
+        }
+        if (PdfName.CIDFontType0.equals(subtype)) {
+            return fd.getAsStream(PdfName.FontFile3) != null;
+        }
+        return firstFontProgramRef(fd) != null;
+    }
+
+    private static FontProgramRef firstFontProgramRef(PdfDictionary fontDescriptor) {
+        PdfStream s = fontDescriptor.getAsStream(PdfName.FontFile2);
+        if (s != null) return new FontProgramRef(PdfName.FontFile2, s);
+        s = fontDescriptor.getAsStream(PdfName.FontFile3);
+        if (s != null) return new FontProgramRef(PdfName.FontFile3, s);
+        s = fontDescriptor.getAsStream(PdfName.FontFile);
+        if (s != null) return new FontProgramRef(PdfName.FontFile, s);
+        return null;
+    }
+
+    private static String baseFontName(PdfDictionary fontOrCid) {
+        PdfName name = fontOrCid.getAsName(PdfName.BaseFont);
+        if (name != null) return name.getValue();
+        PdfDictionary fd = fontOrCid.getAsDictionary(PdfName.FontDescriptor);
+        if (fd != null) {
+            PdfName fontName = fd.getAsName(PdfName.FontName);
+            if (fontName != null) return fontName.getValue();
+        }
+        return null;
+    }
+
+    /**
+     * Maps a PDF BaseFont to a style key used for rembedding
+     * (e.g. {@code times-bold}, {@code arial-regular}).
+     */
+    private static String fontStyleKey(String baseFont) {
+        if (baseFont == null || baseFont.isBlank()) return null;
+        String n = baseFont.trim();
+        if (n.startsWith("/")) n = n.substring(1);
+        // Subset prefix ABCDEF+
+        if (n.length() > 7 && n.charAt(6) == '+') n = n.substring(7);
+        n = n.toLowerCase(Locale.ROOT)
+                .replace(" ", "")
+                .replace("-", "")
+                .replace(",", "")
+                .replace("*", "");
+        n = n.replaceAll("identityh$", "");
+        n = n.replaceAll("\\d+", "");
+
+        boolean bold = n.contains("bold");
+        boolean italic = n.contains("italic") || n.contains("oblique");
+        String family;
+        if (n.contains("times")) {
+            family = "times";
+        } else if (n.contains("arial")) {
+            family = "arial";
+        } else if (n.contains("courier")) {
+            family = "courier";
+        } else if (n.contains("helvetica")) {
+            family = "helvetica";
+        } else if (n.contains("calibri")) {
+            family = "calibri";
+        } else if (n.contains("cambria")) {
+            family = "cambria";
+        } else if (n.contains("garamond")) {
+            family = "garamond";
+        } else if (n.contains("tahoma")) {
+            family = "tahoma";
+        } else if (n.contains("verdana")) {
+            family = "verdana";
+        } else if (n.contains("georgia")) {
+            family = "georgia";
+        } else if (n.contains("trebuchet")) {
+            family = "trebuchet";
+        } else if (n.contains("comic") && n.contains("sans")) {
+            family = "comicsans";
+        } else if (n.contains("microsoftsansserif") || n.contains("micross")) {
+            family = "micross";
+        } else {
+            return null;
+        }
+        if (bold && italic) return family + "-bolditalic";
+        if (bold) return family + "-bold";
+        if (italic) return family + "-italic";
+        return family + "-regular";
+    }
+
+    private static File resolveSystemFontFile(String styleKey) {
+        List<String> candidates = systemFontFileCandidates(styleKey);
+        if (candidates.isEmpty()) return null;
+        List<File> dirs = systemFontDirectories();
+        for (String candidate : candidates) {
+            for (File dir : dirs) {
+                File f = new File(dir, candidate);
+                if (f.isFile()) return f;
+            }
+        }
+        return null;
+    }
+
+    private static List<File> systemFontDirectories() {
+        List<File> dirs = new ArrayList<>();
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("mac")) {
+            dirs.add(new File("/System/Library/Fonts/Supplemental"));
+            dirs.add(new File("/System/Library/Fonts"));
+            dirs.add(new File("/Library/Fonts"));
+            String home = System.getProperty("user.home");
+            if (home != null) dirs.add(new File(home, "Library/Fonts"));
+        } else if (os.contains("win")) {
+            String windir = System.getenv("WINDIR");
+            if (windir != null) dirs.add(new File(windir, "Fonts"));
+            dirs.add(new File("C:\\Windows\\Fonts"));
+        } else {
+            dirs.add(new File("/usr/share/fonts/truetype/liberation"));
+            dirs.add(new File("/usr/share/fonts/truetype/msttcorefonts"));
+            dirs.add(new File("/usr/share/fonts/truetype/dejavu"));
+            dirs.add(new File("/usr/share/fonts"));
+            dirs.add(new File("/usr/local/share/fonts"));
+        }
+        return dirs;
+    }
+
+    private static List<String> systemFontFileCandidates(String styleKey) {
+        return switch (styleKey) {
+            case "times-regular" -> List.of(
+                    "Times New Roman.ttf", "TimesNewRoman.ttf",
+                    "LiberationSerif-Regular.ttf", "liberation-serif.ttf");
+            case "times-bold" -> List.of(
+                    "Times New Roman Bold.ttf", "TimesNewRomanBold.ttf",
+                    "LiberationSerif-Bold.ttf");
+            case "times-italic" -> List.of(
+                    "Times New Roman Italic.ttf", "TimesNewRomanItalic.ttf",
+                    "LiberationSerif-Italic.ttf");
+            case "times-bolditalic" -> List.of(
+                    "Times New Roman Bold Italic.ttf", "TimesNewRomanBoldItalic.ttf",
+                    "LiberationSerif-BoldItalic.ttf");
+            case "arial-regular" -> List.of(
+                    "Arial.ttf", "ArialMT.ttf", "LiberationSans-Regular.ttf");
+            case "arial-bold" -> List.of(
+                    "Arial Bold.ttf", "Arial-BoldMT.ttf", "LiberationSans-Bold.ttf");
+            case "arial-italic" -> List.of(
+                    "Arial Italic.ttf", "Arial-ItalicMT.ttf", "LiberationSans-Italic.ttf");
+            case "arial-bolditalic" -> List.of(
+                    "Arial Bold Italic.ttf", "Arial-BoldItalicMT.ttf",
+                    "LiberationSans-BoldItalic.ttf");
+            case "courier-regular" -> List.of(
+                    "Courier New.ttf", "cour.ttf", "LiberationMono-Regular.ttf");
+            case "courier-bold" -> List.of(
+                    "Courier New Bold.ttf", "courbd.ttf", "LiberationMono-Bold.ttf");
+            case "courier-italic" -> List.of(
+                    "Courier New Italic.ttf", "couri.ttf", "LiberationMono-Italic.ttf");
+            case "courier-bolditalic" -> List.of(
+                    "Courier New Bold Italic.ttf", "courbi.ttf",
+                    "LiberationMono-BoldItalic.ttf");
+            case "helvetica-regular" -> List.of(
+                    "Helvetica.ttf", "Arial.ttf", "LiberationSans-Regular.ttf");
+            case "helvetica-bold" -> List.of(
+                    "Helvetica Bold.ttf", "Arial Bold.ttf", "LiberationSans-Bold.ttf");
+            case "helvetica-italic" -> List.of(
+                    "Helvetica Italic.ttf", "Arial Italic.ttf", "LiberationSans-Italic.ttf");
+            case "helvetica-bolditalic" -> List.of(
+                    "Helvetica Bold Italic.ttf", "Arial Bold Italic.ttf",
+                    "LiberationSans-BoldItalic.ttf");
+            case "calibri-regular" -> List.of("Calibri.ttf", "calibri.ttf");
+            case "calibri-bold" -> List.of("Calibri Bold.ttf", "calibrib.ttf");
+            case "calibri-italic" -> List.of("Calibri Italic.ttf", "calibrii.ttf");
+            case "calibri-bolditalic" -> List.of("Calibri Bold Italic.ttf", "calibriz.ttf");
+            case "cambria-regular" -> List.of("Cambria.ttf", "cambria.ttc");
+            case "cambria-bold" -> List.of("Cambria Bold.ttf");
+            case "cambria-italic" -> List.of("Cambria Italic.ttf");
+            case "cambria-bolditalic" -> List.of("Cambria Bold Italic.ttf");
+            case "tahoma-regular" -> List.of("Tahoma.ttf", "tahoma.ttf");
+            case "tahoma-bold" -> List.of("Tahoma Bold.ttf", "tahomabd.ttf");
+            case "verdana-regular" -> List.of("Verdana.ttf", "verdana.ttf");
+            case "verdana-bold" -> List.of("Verdana Bold.ttf", "verdanab.ttf");
+            case "verdana-italic" -> List.of("Verdana Italic.ttf", "verdanai.ttf");
+            case "verdana-bolditalic" -> List.of("Verdana Bold Italic.ttf", "verdanaz.ttf");
+            case "georgia-regular" -> List.of("Georgia.ttf", "georgia.ttf");
+            case "georgia-bold" -> List.of("Georgia Bold.ttf", "georgiab.ttf");
+            case "georgia-italic" -> List.of("Georgia Italic.ttf", "georgiai.ttf");
+            case "georgia-bolditalic" -> List.of("Georgia Bold Italic.ttf", "georgiaz.ttf");
+            case "trebuchet-regular" -> List.of("Trebuchet MS.ttf", "trebuc.ttf");
+            case "trebuchet-bold" -> List.of("Trebuchet MS Bold.ttf", "trebucbd.ttf");
+            case "micross-regular" -> List.of("Microsoft Sans Serif.ttf", "micross.ttf");
+            case "garamond-regular" -> List.of("Garamond.ttf", "gara.ttf");
+            case "garamond-bold" -> List.of("Garamond Bold.ttf", "garabd.ttf");
+            case "garamond-italic" -> List.of("Garamond Italic.ttf", "garait.ttf");
+            default -> List.of();
+        };
+    }
+
+    private static boolean isTiffFileName(String lowerName) {
+        return lowerName.endsWith(".tif") || lowerName.endsWith(".tiff");
+    }
+
+    /**
+     * Embed a decorative raster/image background from encoded bytes
+     * (JPEG 2000, JPEG, PNG, …).
+     */
+    private static void addRasterBackground(PdfCanvas bgCanvas, byte[] imageBytes,
+                                            float pageW, float pageH) {
+        if (imageBytes == null || imageBytes.length == 0) return;
+        ImageData data;
+        if (isJpeg2000(imageBytes)) {
+            data = ImageDataFactory.createJpeg2000(imageBytes);
+        } else if (isJpeg(imageBytes)) {
+            data = ImageDataFactory.createJpeg(imageBytes);
+        } else {
+            data = ImageDataFactory.create(imageBytes);
+        }
+        bgCanvas.addImageWithTransformationMatrix(data, pageW, 0f, 0f, pageH, 0f, 0f);
+    }
+
+    /** JP2 signature box: length 12, type {@code jP\s\s}. */
+    private static boolean isJpeg2000(byte[] bytes) {
+        return bytes != null && bytes.length >= 8
+                && bytes[4] == 'j' && bytes[5] == 'P'
+                && bytes[6] == ' ' && bytes[7] == ' ';
+    }
+
+    /** JPEG SOI marker {@code FF D8}. */
+    private static boolean isJpeg(byte[] bytes) {
+        return bytes != null && bytes.length >= 2
+                && (bytes[0] & 0xff) == 0xff && (bytes[1] & 0xff) == 0xd8;
+    }
+
+    /**
+     * Lossless page/figure raster as PNG ({@code FlateDecode} when embedded).
+     * Prefer PNG over JPEG 2000: Acrobat frequently errors on JAI-encoded JPX
+     * page images ("An error exists on this page"), while Flate/PNG displays reliably
+     * and compresses text-on-white pages well.
+     */
+    private static byte[] encodeLosslessJpeg2000(BufferedImage src) throws IOException {
+        BufferedImage forEnc;
+        if (looksMostlyGrayscale(src)) {
+            forEnc = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_BYTE_GRAY);
+            Graphics2D g = forEnc.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, src.getWidth(), src.getHeight());
+            g.drawImage(src, 0, 0, null);
+            g.dispose();
+        } else if (src.getType() == BufferedImage.TYPE_INT_RGB
+                || src.getType() == BufferedImage.TYPE_3BYTE_BGR
+                || src.getType() == BufferedImage.TYPE_BYTE_GRAY) {
+            forEnc = src;
+        } else {
+            forEnc = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = forEnc.createGraphics();
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, src.getWidth(), src.getHeight());
+            g.drawImage(src, 0, 0, null);
+            g.dispose();
+        }
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        if (!ImageIO.write(forEnc, "png", baos)) {
+            throw new IOException("PNG ImageIO writer failed for page raster");
+        }
+        return baos.toByteArray();
+    }
+
+    /** True when sampled pixels are nearly R≈G≈B (typical B&amp;W / grayscale scans). */
+    private static boolean looksMostlyGrayscale(BufferedImage src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        int stepX = Math.max(1, w / 64);
+        int stepY = Math.max(1, h / 64);
+        int sampled = 0;
+        int colored = 0;
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int rgb = src.getRGB(x, y);
+                int r = (rgb >> 16) & 0xff;
+                int g = (rgb >> 8) & 0xff;
+                int b = rgb & 0xff;
+                sampled++;
+                if (Math.abs(r - g) > 12 || Math.abs(g - b) > 12 || Math.abs(r - b) > 12) {
+                    colored++;
+                }
+            }
+        }
+        return sampled > 0 && colored * 20 < sampled; // < ~5% chromatic samples
     }
 
     /**
@@ -786,6 +1444,10 @@ public final class ITextTaggedPDF {
             levelStack.addLast(level);
             nodeStack.addLast(child);
             count++;
+        }
+        // Open the bookmarks pane in Acrobat / Preview so outlines are visible.
+        if (count > 0) {
+            pdfDoc.getCatalog().setPageMode(PdfName.UseOutlines);
         }
         return count;
     }
@@ -1543,11 +2205,13 @@ public final class ITextTaggedPDF {
         // the full page (that made Acrobat treat the figure as the whole page).
         if (!wroteFigureContent && pageScanPng != null && pageScanPng.length > 0
                 && fb != null && fb[2] > 1f && fb[3] > 1f) {
-            byte[] cropPng = cropPageScanToBBox(pageScanPng, pageWPt, pageHPt, fb);
-            if (cropPng != null && cropPng.length > 0) {
+            byte[] cropBytes = cropPageScanToBBox(pageScanPng, pageWPt, pageHPt, fb);
+            if (cropBytes != null && cropBytes.length > 0) {
+                ImageData cropData = isJpeg2000(cropBytes)
+                        ? ImageDataFactory.createJpeg2000(cropBytes)
+                        : ImageDataFactory.create(cropBytes);
                 canvas.addImageWithTransformationMatrix(
-                        ImageDataFactory.create(cropPng),
-                        fb[2], 0f, 0f, fb[3], fb[0], fb[1]);
+                        cropData, fb[2], 0f, 0f, fb[3], fb[0], fb[1]);
                 wroteFigureContent = true;
             }
         }
@@ -1560,13 +2224,14 @@ public final class ITextTaggedPDF {
     }
 
     /**
-     * Crops {@code pageScanPng} to the figure bbox ({@code fb} = [x,y,w,h] in
-     * PDF points, bottom-left origin).  Returns PNG bytes, or null on failure.
+     * Crops a page raster to the figure bbox ({@code fb} = [x,y,w,h] in
+     * PDF points, bottom-left origin).  Returns lossless JPEG 2000 (or PNG
+     * fallback) bytes, or null on failure.
      */
-    private static byte[] cropPageScanToBBox(byte[] pageScanPng,
+    private static byte[] cropPageScanToBBox(byte[] pageScanBytes,
             float pageWPt, float pageHPt, float[] fb) {
         try {
-            BufferedImage page = ImageIO.read(new ByteArrayInputStream(pageScanPng));
+            BufferedImage page = ImageIO.read(new ByteArrayInputStream(pageScanBytes));
             if (page == null || pageWPt <= 0f || pageHPt <= 0f) return null;
             int imgW = page.getWidth();
             int imgH = page.getHeight();
@@ -1579,9 +2244,7 @@ public final class ITextTaggedPDF {
             int h = Math.max(1, Math.min(imgH - yTop, Math.round(fb[3] * sy)));
             if (w <= 0 || h <= 0) return null;
             BufferedImage crop = page.getSubimage(x, yTop, w, h);
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            if (!ImageIO.write(crop, "png", baos)) return null;
-            return baos.toByteArray();
+            return encodeLosslessJpeg2000(crop);
         } catch (Exception e) {
             log.warn("cropPageScanToBBox failed: {}", e.getMessage());
             return null;

@@ -882,7 +882,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
                       />
                     </td>
                     <td className="mode-options-label">
-                      <label htmlFor="pipelineForceRefresh">Force refresh — delete cached layout JSON and regenerate outputs</label>
+                      <label htmlFor="pipelineForceRefresh">Force refresh — delete cached layout JSON and regenerate outputs (keeps formulas if prior layout had them)</label>
                     </td>
                   </tr>
                   <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
@@ -896,7 +896,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
                       />
                     </td>
                     <td className="mode-options-label">
-                      <label htmlFor="pipelineEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
+                      <label htmlFor="pipelineEnableFormulas">Enable formulas — Azure layout formula feature (off by default; regenerates layout if cache was built without formulas)</label>
                     </td>
                   </tr>
                   <tr className="mode-options-tr" onClick={() => anyAltTextConfigured && setEnableAltText((v) => !v)}>
@@ -1252,7 +1252,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
                       />
                     </td>
                     <td className="mode-options-label">
-                      <label htmlFor="auraSearchablePdfEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
+                      <label htmlFor="auraSearchablePdfEnableFormulas">Enable formulas — Azure layout formula feature (off by default; regenerates layout if cache was built without formulas)</label>
                     </td>
                   </tr>
                 </tbody>
@@ -1332,7 +1332,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
                       />
                     </td>
                     <td className="mode-options-label">
-                      <label htmlFor="taggingForceRefresh">Force refresh — delete cached layout JSON and regenerate from Azure</label>
+                      <label htmlFor="taggingForceRefresh">Force refresh — delete cached layout JSON and regenerate from Azure (keeps formulas if prior layout had them)</label>
                     </td>
                   </tr>
                   <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
@@ -1346,7 +1346,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
                       />
                     </td>
                     <td className="mode-options-label">
-                      <label htmlFor="taggingEnableFormulas">Enable formulas — Azure layout formula feature (off by default)</label>
+                      <label htmlFor="taggingEnableFormulas">Enable formulas — Azure layout formula feature (off by default; regenerates layout if cache was built without formulas)</label>
                     </td>
                   </tr>
                   <tr className="mode-options-tr" onClick={() => anyAltTextConfigured && setEnableAltText((v) => !v)}>

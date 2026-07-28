@@ -581,37 +581,59 @@ public class DocService {
 
         File merged = new File(layoutDir, sourceFile.getName() + ".mathpix-layout.json");
         File azureBase = new File(layoutDir, sourceFile.getName() + ".json");
-        // forceRefresh must invalidate both Mathpix-merged and Azure base caches so the
-        // subsequent getOrCreate actually calls Azure (not reuse a stale .json).
+
+        // Force refresh must not silently drop Formula tags: if the previous cache
+        // was formulas-enabled (or already contains formula regions) but the UI
+        // checkbox was left off, keep the formulas feature for regeneration.
+        boolean effectiveFormulas = enableFormulas;
         if (forceRefresh) {
-            if (merged.isFile() && merged.delete()) {
+            boolean hadFormulas =
+                    DocLayoutService.wasProducedWithFormulasFeature(merged)
+                    || DocLayoutService.wasProducedWithFormulasFeature(azureBase)
+                    || DocLayoutService.layoutJsonHasAnyFormulaRegions(merged)
+                    || DocLayoutService.layoutJsonHasAnyFormulaRegions(azureBase);
+            if (hadFormulas && !enableFormulas) {
+                logger.warn("resolveLayoutJson: forceRefresh on {} — previous layout had formulas but enableFormulas=false; regenerating WITH Azure FORMULAS so Formula tags are not lost",
+                        sourceFile.getName());
+                effectiveFormulas = true;
+            }
+            if (merged.isFile()) {
+                DocLayoutService.deleteLayoutJsonAndMarker(merged);
                 logger.info("resolveLayoutJson: forceRefresh — deleted cached Mathpix-merged JSON: {}", merged.getName());
             }
-            if (azureBase.isFile() && azureBase.delete()) {
+            if (azureBase.isFile()) {
+                DocLayoutService.deleteLayoutJsonAndMarker(azureBase);
                 logger.info("resolveLayoutJson: forceRefresh — deleted cached Azure layout JSON: {}", azureBase.getName());
             }
         }
-        // Mathpix-merged cache only applies when formulas were requested.
-        if (enableFormulas && !forceRefresh && merged.isFile() && merged.length() > 0) {
+        // Mathpix-merged cache only applies when formulas were requested AND the
+        // cache was produced with the formulas feature (or already has formula regions).
+        if (effectiveFormulas && !forceRefresh && merged.isFile() && merged.length() > 0
+                && DocLayoutService.wasProducedWithFormulasFeature(merged)) {
             logger.info("resolveLayoutJson: reusing existing Mathpix-merged JSON: {}", merged.getAbsolutePath());
             return merged;
         }
 
         // Step 2 – ensure base Azure layout JSON exists (calls Azure if needed).
         File base = docLayoutService.getOrCreateLayoutJsonForFile(
-                sourceFile, layoutJsonDirPath, projectName, userId, enableFormulas);
+                sourceFile, layoutJsonDirPath, projectName, userId, effectiveFormulas);
         if (base == null || !base.isFile() || base.length() == 0) {
             logger.warn("resolveLayoutJson: could not obtain base layout JSON for {}", sourceFile.getName());
             return null;
         }
+        if (effectiveFormulas && !DocLayoutService.layoutJsonHasAnyFormulaRegions(base)) {
+            logger.warn("resolveLayoutJson: enableFormulas/effectiveFormulas=true but Azure layout for {} has 0 formula regions — Formula tags will be missing (check Azure FORMULAS feature / document content)",
+                    sourceFile.getName());
+        }
 
         // Step 3 – Mathpix formula merge only when formulas are enabled.
-        if (enableFormulas && sourceFile.getName().toLowerCase().endsWith(".pdf")) {
+        if (effectiveFormulas && sourceFile.getName().toLowerCase().endsWith(".pdf")) {
             try {
                 Files.copy(base.toPath(), merged.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 layoutJsonMathpixMergeService.enhanceLayoutJsonWithMathpixViaFormulaCropsIfPossible(
                         sourceFile, merged, layoutDir);
                 if (merged.isFile() && merged.length() > 0) {
+                    DocLayoutService.markFormulasFeatureEnabled(merged);
                     logger.info("resolveLayoutJson: using Mathpix-text-enhanced layout JSON: {}", merged.getAbsolutePath());
                     return merged;
                 }
@@ -676,6 +698,7 @@ public class DocService {
         String name = sourceFile.getName();
         List<File> candidates = new ArrayList<>();
         // Prefer Mathpix-merged only when formulas are enabled for this run.
+        // (effectiveFormulas may also be inferred later inside resolvePreferred…)
         if (enableFormulas) {
             candidates.add(new File(layoutDir, name + ".mathpix-layout.json"));
         }
@@ -694,15 +717,37 @@ public class DocService {
             candidates.add(new File(layoutDir, prefixed + ".json"));
         }
 
+        // Before deleting on forceRefresh, detect prior formula layout so
+        // resolvePreferred… can keep Azure FORMULAS even if the checkbox was off.
+        boolean priorHadFormulas = false;
+        for (File c : candidates) {
+            if (DocLayoutService.wasProducedWithFormulasFeature(c)
+                    || DocLayoutService.layoutJsonHasAnyFormulaRegions(c)) {
+                priorHadFormulas = true;
+                break;
+            }
+        }
+        boolean effectiveFormulas = enableFormulas || (forceRefresh && priorHadFormulas);
+        if (forceRefresh && priorHadFormulas && !enableFormulas) {
+            logger.warn("resolveLayoutJsonForTagging: forceRefresh on {} — prior layout had formulas; regenerating WITH formulas (checkbox was off)",
+                    name);
+        }
+
         if (forceRefresh) {
             for (File c : candidates) {
-                if (c.isFile() && c.delete()) {
+                if (c.isFile()) {
+                    DocLayoutService.deleteLayoutJsonAndMarker(c);
                     logger.info("resolveLayoutJsonForTagging: forceRefresh — deleted {}", c.getName());
                 }
             }
         } else {
             for (File c : candidates) {
                 if (c.isFile() && c.length() > 0) {
+                    if (effectiveFormulas && !DocLayoutService.wasProducedWithFormulasFeature(c)) {
+                        logger.info("resolveLayoutJsonForTagging: skipping {} — formulas required but layout was not produced with Azure FORMULAS",
+                                c.getName());
+                        continue;
+                    }
                     logger.info("resolveLayoutJsonForTagging: reusing existing layout JSON {}",
                             c.getAbsolutePath());
                     return c;
@@ -712,7 +757,7 @@ public class DocService {
 
         // No usable cached layout JSON — generate one (Azure + optional Mathpix).
         return resolvePreferredLayoutJsonForSearchablePdf(
-                sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, enableFormulas);
+                sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, effectiveFormulas);
     }
 
     /**
@@ -1928,12 +1973,14 @@ public class DocService {
         return byName;
     }
 
+    /**
+     * Visual source for tagged PDF generation. Prefer the original upload over
+     * {@code OCRed-*} searchable PDFs: tagging already rebuilds an invisible text
+     * layer from layout JSON, and OCRed files often add Standard-14 Courier that
+     * forced full-page rasterization.
+     */
     private File resolvePipelineTaggingSource(File sourceFile, String searchablePdfDirPath) {
-        String fileName = sourceFile.getName();
-        int lastDot = fileName.lastIndexOf('.');
-        String baseName = (lastDot > 0) ? fileName.substring(0, lastDot) : fileName;
-        File ocred = new File(searchablePdfDirPath + "OCRed-" + baseName + ".pdf");
-        return ocred.isFile() ? ocred : sourceFile;
+        return sourceFile;
     }
 
     /**
