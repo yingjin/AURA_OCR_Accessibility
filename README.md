@@ -9,7 +9,7 @@ It ships as:
 
 This repository is intended for researchers, digital library practitioners, and developers who need reproducible document-understanding and accessibility remediation workflows.
 
-> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI / Gemini / Claude) require your own keys—see [Required vs optional services](#required-vs-optional-services). Paper outline: [`docs/JCDL.md`](docs/JCDL.md). ACM `sigconf` draft: [`docs/paper/`](docs/paper/).
+> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI / Gemini / Claude) require your own keys—see [Required vs optional services](#required-vs-optional-services). ACM `sigconf` draft: [`docs/paper/`](docs/paper/).
 
 ---
 
