@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "AURA: OCR and PDF Accessibility Toolkit"
+version: "1.0.0"
+date-released: "2026-07-30"
 abstract: >-
   Open-source toolkit for OCR, layout analysis, searchable PDF generation,
   PDF/UA tagging, and accessibility reporting for digital library documents.

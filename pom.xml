@@ -12,7 +12,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>edu.rice.rss</groupId>
     <artifactId>icr</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>1.0.0</version>
     <name>icr</name>
     <description>OCR Spring Boot</description>
     <properties>
