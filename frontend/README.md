@@ -11,7 +11,7 @@ npm install
 
 ## Run
 
-1. Start the Spring Boot backend from the repository root (`mvn spring-boot:run`).
+1. Start the Spring Boot backend from the repository root (`./mvnw spring-boot:run`).
 2. Start the UI:
 
 ```bash

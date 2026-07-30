@@ -9,7 +9,7 @@ It ships as:
 
 This repository is intended for researchers, digital library practitioners, and developers who need reproducible document-understanding and accessibility remediation workflows.
 
-> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI / Gemini / Claude) require your own keys—see [Required vs optional services](#required-vs-optional-services). ACM `sigconf` draft: [`docs/paper/`](docs/paper/).
+> **JCDL Resources Track:** the software is MIT-licensed, self-hosted, and documented so reviewers can run it without contacting the authors. Third-party cloud APIs (Azure, optional Mathpix / OpenAI / Gemini / Claude) require your own keys—see [Required vs optional services](#required-vs-optional-services). Sample tagged PDFs and veraPDF reports: [`docs/sample results/`](docs/sample%20results/).
 
 ---
 
@@ -38,12 +38,13 @@ This repository is intended for researchers, digital library practitioners, and 
 
 | Capability | Description |
 |------------|-------------|
-| OCR & layout | Azure Document Intelligence for text, tables, and layout JSON |
+| OCR & layout | Azure Document Intelligence for text, tables, formulas (optional), and layout JSON |
 | Searchable PDFs | Overlay OCR text into PDF (AURA pipeline and/or Azure searchable PDF) |
-| Formula enhancement | Optional Mathpix merge into layout JSON |
+| Formula enhancement | Optional Azure formula regions + Mathpix merge into layout JSON (cached with a formulas marker) |
 | Figure alt text | Optional OpenAI / Gemini / Claude vision alt text for PDF/UA tagging (opt-in) |
-| Accessible PDFs | PDF/UA-2 style tagged PDFs via iText |
-| Accessibility reports | veraPDF-based reports |
+| Accessible PDFs | PDF/UA-2 tagged PDFs via iText: Form XObject page reuse when safe, font rembedding, PNG raster fallback for Unicode-unsafe math fonts; searchable via an invisible text layer from layout JSON |
+| Accessibility reports | veraPDF PDF/UA-2 HTML reports |
+| Bookmarks | Heading-based outlines with PDF/UA-2 named destinations (opens the bookmarks pane) |
 | Batch / pipeline | `runPipeline` orchestrates multi-step remediation |
 | Auth & audit | Users, roles, per-service access, usage logging (PostgreSQL) |
 
@@ -63,7 +64,10 @@ AURA_OCR_Accessibility/
 │   ├── application.properties.example
 │   ├── application.properties.local.example
 │   └── Database/                    # InitDB.sql, SeedUsers.sql, migrations, SCHEMA.md
-└── frontend/                        # React + Vite UI
+├── frontend/                        # React + Vite UI
+└── docs/
+    ├── sample results/              # Originals, Tagged-*.pdf, veraPDF reports
+    └── screen shots/                # UI screenshots
 ```
 
 **Runtime data** (uploads, OCR JSON, tagged PDFs) live under `doci.baseDIR` on disk—not in this repository.
@@ -77,12 +81,13 @@ Storage layout per authenticated user:
 │   ├── layoutJson/                  # Azure / Mathpix-enhanced layout JSON
 │   ├── formulaCrops/                # Formula crop PDFs + mapping sidecars
 │   ├── mathpixDocs/                 # Mathpix-generated Word (*.docx)
-│   ├── searchablePDF/               # Includes Tagged-*.pdf
+│   ├── searchablePDF/               # OCRed-*.pdf and Tagged-*.pdf
 │   ├── json/
 │   └── accessibilityReports/
 └── .job-staging/{jobId}/            # Temporary upload staging
 ```
 
+Tagged PDF generation uses the **original** source PDF for page visuals (not `OCRed-*`). Searchability comes from the invisible text layer built from layout JSON; optional `OCRed-*` searchable PDFs remain a separate output.
 ---
 
 ## Prerequisites
@@ -277,9 +282,11 @@ cd frontend && npm run build
 5. **Option B — project folder:** place PDFs under  
    `{doci.baseDIR}/{username}/projects/{projectName}/`  
    then run a project-scoped service with that project name (for example `demo`).
-6. Download or inspect outputs under `layoutJson/`, `searchablePDF/` (including `Tagged-*.pdf`), and `accessibilityReports/`.
+6. Download or inspect outputs under `layoutJson/`, `searchablePDF/` (including `Tagged-*.pdf`), and `accessibilityReports/`. Sample checked-in outputs are under [`docs/sample results/`](docs/sample%20results/).
 
 **Minimal integration scenario (pipeline):** Upload one scholarly PDF → Run AURA Pipeline with layout + searchable/tagged PDF + accessibility report → retrieve `Tagged-*.pdf` and the veraPDF report. This is the primary end-to-end path reviewers can exercise once Azure credentials are configured.
+
+**Tagging options (UI):** Force refresh deletes cached layout JSON (may preserve formula-rich cache when formulas were present). Enable formulas turns on Azure’s formula feature and regenerates layout if the cache was built without formulas. Enable figure alt text is opt-in when a vision provider key is configured.
 
 ---
 
@@ -288,12 +295,12 @@ cd frontend && npm run build
 | Path under project | Contents |
 |--------------------|----------|
 | `*.pdf` (root of project) | Source documents |
-| `layoutJson/` | Layout / structure JSON from Document Intelligence (+ Mathpix merges). Used by Layout Visualization. |
+| `layoutJson/` | Layout / structure JSON from Document Intelligence (+ Mathpix merges). Used by Layout Visualization and tagging. |
 | `formulaCrops/` | Formula crop PDFs (`*_formula_p*.pdf`), `.formula-crops.mapping.json`, and crop Mathpix JSON caches |
 | `mathpixDocs/` | Mathpix-generated Word documents (`*.docx`) |
-| `searchablePDF/` | Searchable and `Tagged-*.pdf` outputs |
+| `searchablePDF/` | `OCRed-*.pdf` (optional searchable overlay) and `Tagged-*.pdf` (PDF/UA) |
 | `json/` | OCR JSON (text-oriented) |
-| `accessibilityReports/` | Accessibility / veraPDF reports |
+| `accessibilityReports/` | Accessibility / veraPDF reports (`Tagged-*-accessibility-report.html`, etc.) |
 
 ---
 
@@ -303,12 +310,12 @@ cd frontend && npm run build
 |------------|-------|--------|
 | `runPipeline` | Run AURA Pipeline | Orchestrates selected steps |
 | `getOCR` | Get OCR | Text / JSON OCR |
-| `getSearchablePDF` | Get AURA Searchable PDF | Layout + PDFBox overlay |
+| `getSearchablePDF` | Get AURA Searchable PDF | Layout + PDFBox overlay → `OCRed-*.pdf` |
 | `getAzureSearchablePDF` | Get Azure Searchable PDF | Azure API searchable PDF |
-| `getLayoutJson` | Get Layout JSON | Tables, formulas, regions |
+| `getLayoutJson` | Get Layout JSON | Tables, formulas, regions; optional formulas feature + cache marker |
 | `enhanceLayoutJsonWithMathpixIfPossible` | Enhance Layout JSON (Mathpix) | Needs Mathpix key |
-| `taggingPdf` | Get Accessible PDF (PDF/UA-2) | Optional vision LLM for figure alt text (opt-in) |
-| `generateAccessibilityReport` | Generate Accessibility Report | veraPDF |
+| `taggingPdf` | Get Accessible PDF (PDF/UA-2) | Tags from **original** PDF + layout JSON; optional vision LLM for figure alt text |
+| `generateAccessibilityReport` | Generate Accessibility Report | veraPDF PDF/UA-2 HTML |
 | `loadToDB` | Load to DB | Persist page text |
 | `detectDigitalBorn` | Detect digital-born PDFs (CSV) | Classification report |
 | `mathpixJsonService` | Upload & Mathpix JSON | Needs Mathpix key |
@@ -352,13 +359,16 @@ Health of the stack: reach `http://localhost:8081` and `http://localhost:5173`, 
 | App fails at startup on DB | Postgres running; URL/user/password; `InitDB.sql` applied |
 | Login fails | SeedUsers applied; password; user `active` |
 | OCR / layout fails | Azure `doci.endpoint` / `doci.key`; network to Azure |
+| Layout has no formulas | Enable formulas in the UI; force refresh if cache was built without formulas |
 | Empty Services list | `doci.ui.display-services` and `user_service_access` grants |
 | Frontend shows stale UI | `cd frontend && rm -rf node_modules/.vite && npm run dev`, hard-refresh browser |
 | `createAdmin.sh` fails | Run from repo root with `./mvnw` present (or install Maven); config present |
 | Permission / path errors | Writable `doci.baseDIR`; no `..` in project names |
+| Acrobat “error on this page” | Prefer regenerated `Tagged-*.pdf` after recent tagging fixes (PNG instead of JPX rasters; Form XObject reuse) |
+| Bookmarks not visible | Open the Bookmarks pane (tagged PDFs set `PageMode` to UseOutlines when headings exist) |
+| Opened wrong accessibility report | Use `Tagged-*-accessibility-report.html`, not the report named after the untagged source |
 
 More frontend tips: [`frontend/README.md`](frontend/README.md).
-
 ---
 
 ## License & citation
