@@ -919,6 +919,11 @@ header h1 {
   background: transparent !important;
 }
 
+/* Figures with vision-model alt text (or caption fallback) */
+.layout-overlay-box--figure-alt {
+  container-type: size;
+}
+
 .layout-overlay-box-text {
   position: absolute;
   inset: 2px;

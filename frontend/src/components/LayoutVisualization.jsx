@@ -274,9 +274,13 @@ function collectAzureLayoutItems(analyzeResultRoot) {
   const figures = Array.isArray(ar.figures) ? ar.figures : [];
   figures.forEach((f) => {
     const cap = f?.caption;
-    let text = '';
-    if (typeof cap === 'string') text = cap.trim();
-    else if (cap && typeof cap === 'object') text = firstNonEmptyString(cap.content, cap.text) || '';
+    let caption = '';
+    if (typeof cap === 'string') caption = cap.trim();
+    else if (cap && typeof cap === 'object') caption = firstNonEmptyString(cap.content, cap.text) || '';
+    // Vision-model alt text is written in-place onto the same layout JSON (altText / extendedAltText).
+    const altText = firstNonEmptyString(f?.altText, f?.extendedAltText) || '';
+    const figureType = typeof f?.figureType === 'string' ? f.figureType.trim() : '';
+    const text = altText || caption;
     const regions = Array.isArray(f?.boundingRegions) ? f.boundingRegions : [];
     regions.forEach((br) => {
       const poly = br?.polygon;
@@ -286,6 +290,9 @@ function collectAzureLayoutItems(analyzeResultRoot) {
         id: nextId('fig'),
         category: 'figure',
         text,
+        altText: altText || undefined,
+        caption: caption || undefined,
+        figureType: figureType || undefined,
         polygon: poly,
         pageNumber: Number(pageNumber),
         zIndex: 5,
@@ -712,10 +719,16 @@ function LayoutJsonViewer({ jsonDownloadUrl, jsonFileName, originalPdfUrl, onClo
                             const box = regionBoxStyleFromPolygon(it.polygon, pageWidth, pageHeight);
                             if (!box) return null;
                             const isWord = it.kind === 'word';
+                            const isFigure = !isWord && it.category === 'figure';
                             const colors = layoutCategoryColors(it.category);
+                            const figureDisplayText = isFigure && it.text
+                              ? (it.figureType ? `${it.figureType}: ${it.text}` : it.text)
+                              : it.text;
                             const title = isWord
                               ? it.text
-                              : layoutCategoryDisplayName(it.category);
+                              : (isFigure
+                                ? (figureDisplayText || layoutCategoryDisplayName(it.category))
+                                : layoutCategoryDisplayName(it.category));
                             const isFormulaOcr =
                               !isWord
                               && it.text
@@ -798,6 +811,28 @@ function LayoutJsonViewer({ jsonDownloadUrl, jsonFileName, originalPdfUrl, onClo
                                     fontSizePx={formulaFontPx}
                                     color={catColors.text}
                                   />
+                                </div>
+                              );
+                            }
+                            if (isFigure && it.text) {
+                              return (
+                                <div
+                                  key={it.id}
+                                  className="layout-overlay-box layout-overlay-box--figure-alt"
+                                  style={{
+                                    ...box,
+                                    borderColor: colors.border,
+                                    background: colors.fill,
+                                    zIndex: it.zIndex ?? 1,
+                                  }}
+                                  title={title}
+                                >
+                                  <div
+                                    className="layout-overlay-box-text"
+                                    style={{ color: colors.text }}
+                                  >
+                                    {figureDisplayText}
+                                  </div>
                                 </div>
                               );
                             }
