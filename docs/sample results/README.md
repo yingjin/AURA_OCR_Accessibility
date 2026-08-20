@@ -14,9 +14,9 @@ Open the **`Tagged-*-accessibility-report.html`** files (not reports named only 
 
 | Sample | Source | License |
 |--------|--------|---------|
-| `augustine_full_transcript.pdf` | PCAST project | Public license |
-| `CHEN-DOCUMENT-2023.pdf` | [Rice Research Repository](https://repository.rice.edu) ETD collections | Public license |
-| `handwritten_formulas.pdf` | [Rice Research Repository](https://repository.rice.edu) ETD collections | Public license |
+| `augustine_full_transcript.pdf` | PCAST project | Public Domain |
+| `CHEN-DOCUMENT-2023.pdf` | [Rice Research Repository](https://repository.rice.edu) ETD collections | Public Domain |
+| `handwritten_formulas.pdf` | [Rice Research Repository](https://repository.rice.edu) ETD collections | Public Domain |
 
 ## Layout
 

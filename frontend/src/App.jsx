@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
-import 'katex/dist/katex.min.css';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import './App.css';
-import { LayoutVisualizationTab } from './components/LayoutVisualization';
 import { LoginForm, IcrForm, DownloadsTab, JobsTab, AddUserForm, ManageUsers } from './components/AppTabsAndForms';
+
+const LayoutVisualizationTab = lazy(() =>
+  import('./components/LayoutVisualization').then((mod) => ({ default: mod.LayoutVisualizationTab }))
+);
 import { getPendingJobs, removePendingJob } from './utils/pendingJobs';
 
 function countDownloadables(data) {
@@ -268,7 +270,11 @@ export default function App() {
                 />
               )}
               {activeTab === 'downloads' && <DownloadsTab refreshKey={downloadsRefresh} />}
-              {activeTab === 'layoutVisualization' && <LayoutVisualizationTab refreshKey={downloadsRefresh} />}
+              {activeTab === 'layoutVisualization' && (
+                <Suspense fallback={<p className="layout-viz-loading">Loading layout visualization…</p>}>
+                  <LayoutVisualizationTab refreshKey={downloadsRefresh} />
+                </Suspense>
+              )}
               {activeTab === 'jobs' && <JobsTab isAdmin={!!isAdmin} />}
               {activeTab === 'addUser' && isAdmin && (
                 <section className="admin-section">
