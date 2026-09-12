@@ -85,6 +85,23 @@ public class AsyncJobExecutor {
                         if (tagList != null) job.outputFiles = tagList;
                     }
                     break;
+                case "exportPageText":
+                    if (job.projectName != null && !job.projectName.isBlank()) {
+                        String pageTextMsg = docService.exportPageTextFromProject(
+                                job.projectName, job.userId, job.forceRefresh, job.enableFormulas,
+                                job.enableAltText, job.altTextProvider, job.altTextModel, job.pageTextFigureMode,
+                                job.enableAccessiblePdf);
+                        job.outputFiles = List.of(Map.of("type", "message", "content", pageTextMsg != null ? pageTextMsg : ""));
+                    } else {
+                        Map<String, Object> pageTextUp = docService.exportPageTextFromUpload(
+                                files, job.userId, job.forceRefresh, job.enableFormulas,
+                                job.enableAltText, job.altTextProvider, job.altTextModel, job.pageTextFigureMode,
+                                job.enableAccessiblePdf);
+                        @SuppressWarnings("unchecked")
+                        List<Map<String, String>> pageTextList = (List<Map<String, String>>) pageTextUp.get("files");
+                        if (pageTextList != null) job.outputFiles = pageTextList;
+                    }
+                    break;
                 case "generateAccessibilityReport":
                     if (job.projectName != null && !job.projectName.isBlank()) {
                         String reportMsg = docService.generateAccessibilityReportFromProject(
@@ -145,10 +162,10 @@ public class AsyncJobExecutor {
                     throw new IllegalArgumentException("Unknown service: " + job.serviceName);
             }
             job.status = JobService.JobStatus.COMPLETED;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             logger.error("Job {} failed", job.jobId, e);
             job.status = JobService.JobStatus.FAILED;
-            job.errorMessage = e.getMessage();
+            job.errorMessage = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         } finally {
             job.completedAt = java.time.Instant.now();
             jobFileStaging.cleanup(payload);

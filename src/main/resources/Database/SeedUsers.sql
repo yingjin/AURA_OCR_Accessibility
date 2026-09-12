@@ -6,7 +6,7 @@
 INSERT INTO roles (role_name) VALUES ('admin') ON CONFLICT (role_name) DO NOTHING;
 
 INSERT INTO users (username, password_hash, active)
-VALUES ('icrtest', '$2a$12$dFJl6gOhJ7ODq4R2BWQGL.ex4ZvzGpgr1.VhYopUZ.mKRRieP2lD.', true)
+VALUES ('icrtest', '$2a$12$tl3URuUyjMWTqEbajSIFsuBhN65e2hBOpGM0vWbEsPxJPjwznuhr.', true)
 ON CONFLICT (username) DO NOTHING;
 
 -- Grant admin role to icrtest (so they can add users from the UI)
@@ -48,6 +48,10 @@ ON CONFLICT (user_id, service_name) DO NOTHING;
 
 INSERT INTO user_service_access (user_id, service_name)
 SELECT user_id, 'taggingPdf' FROM users WHERE username = 'icrtest'
+ON CONFLICT (user_id, service_name) DO NOTHING;
+
+INSERT INTO user_service_access (user_id, service_name)
+SELECT user_id, 'exportPageText' FROM users WHERE username = 'icrtest'
 ON CONFLICT (user_id, service_name) DO NOTHING;
 
 INSERT INTO user_service_access (user_id, service_name)

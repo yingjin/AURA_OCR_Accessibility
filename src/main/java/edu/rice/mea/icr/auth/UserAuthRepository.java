@@ -146,7 +146,7 @@ public class UserAuthRepository {
         List<String> validServices = Arrays.asList(
                 "getOCR", "getSearchablePDF", "getAzureSearchablePDF", "getLayoutJson", "loadToDB", "detectDigitalBorn",
                 "upload", "mathpixJsonService", "enhanceLayoutJsonWithMathpixIfPossible",
-                "taggingPdf", "generateAccessibilityReport", "runPipeline");
+                "taggingPdf", "exportPageText", "generateAccessibilityReport", "runPipeline");
         List<String> valid = serviceNames == null ? List.of() : serviceNames.stream()
                 .filter(validServices::contains)
                 .distinct()

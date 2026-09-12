@@ -287,6 +287,36 @@ public class DocController {
     }
 
     /**
+     * Downloads a page-text zip from user's pageText dir (exportPageText upload mode).
+     */
+    @GetMapping("/download/pageText/{fileName:.+}")
+    @PreAuthorize("hasAuthority('SERVICE_exportPageText')")
+    public ResponseEntity<Resource> downloadPageTextFile(
+            @PathVariable String fileName,
+            @AuthenticationPrincipal IcrUserDetails user) {
+        try {
+            Integer userId = user != null ? user.getUserId() : null;
+            if (userId == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            }
+            File file = docService.getDownloadFile(userId, fileName, null, "pageText");
+            if (file == null || !file.exists()) {
+                return ResponseEntity.notFound().build();
+            }
+            InputStream inputStream = new FileInputStream(file);
+            Resource resource = new InputStreamResource(inputStream);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.getName() + "\"")
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .contentLength(file.length())
+                    .body(resource);
+        } catch (Exception e) {
+            logger.error("downloadPageTextFile failed for fileName={}", fileName, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    /**
      * Downloads a file from user's accessibilityReports dir (generateAccessibilityReport upload mode).
      */
     @GetMapping("/download/accessibilityReports/{fileName:.+}")

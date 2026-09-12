@@ -43,12 +43,14 @@ public class JobsController {
             "loadToDB",
             "enhanceLayoutJsonWithMathpixIfPossible",
             "taggingPdf",
+            "exportPageText",
             "generateAccessibilityReport"
     );
     private static final List<String> FILE_SERVICES = List.of(
             "upload",
             "enhanceLayoutJsonWithMathpixIfPossible",
             "taggingPdf",
+            "exportPageText",
             "generateAccessibilityReport"
     );
 
@@ -68,6 +70,8 @@ public class JobsController {
             @RequestParam(value = "enableAltText", required = false, defaultValue = "false") boolean enableAltText,
             @RequestParam(value = "altTextProvider", required = false) String altTextProvider,
             @RequestParam(value = "altTextModel", required = false) String altTextModel,
+            @RequestParam(value = "pageTextFigureMode", required = false) String pageTextFigureMode,
+            @RequestParam(value = "enableAccessiblePdf", required = false, defaultValue = "false") boolean enableAccessiblePdf,
             @AuthenticationPrincipal IcrUserDetails user) {
 
         Integer userId = user != null ? user.getUserId() : null;
@@ -85,6 +89,9 @@ public class JobsController {
             case "generateAccessibilityReport" -> user.getAuthorities().stream().anyMatch(a ->
                     "SERVICE_generateAccessibilityReport".equals(a.getAuthority())
                             || "SERVICE_taggingPdf".equals(a.getAuthority()));
+            case "exportPageText" -> user.getAuthorities().stream().anyMatch(a ->
+                    "SERVICE_exportPageText".equals(a.getAuthority())
+                            || "SERVICE_taggingPdf".equals(a.getAuthority()));
             default -> user.getAuthorities().stream().anyMatch(a -> requiredAuth.equals(a.getAuthority()));
         };
         if (!hasAccess) {
@@ -93,6 +100,7 @@ public class JobsController {
 
         if (PROJECT_SERVICES.contains(serviceName) && !"enhanceLayoutJsonWithMathpixIfPossible".equals(serviceName)
                 && !"taggingPdf".equals(serviceName)
+                && !"exportPageText".equals(serviceName)
                 && !"generateAccessibilityReport".equals(serviceName)
                 && !"runPipeline".equals(serviceName)
                 && (projectName == null || projectName.isBlank())) {
@@ -104,6 +112,7 @@ public class JobsController {
         if (serviceName.equals("getLayoutJson")
                 || serviceName.equals("enhanceLayoutJsonWithMathpixIfPossible")
                 || serviceName.equals("taggingPdf")
+                || serviceName.equals("exportPageText")
                 || serviceName.equals("generateAccessibilityReport")
                 || serviceName.equals("detectDigitalBorn")
                 || serviceName.equals("getSearchablePDF")
@@ -132,7 +141,8 @@ public class JobsController {
         MultipartFile[] safeFiles = files != null ? files : new MultipartFile[0];
         JobService.Job job = jobService.createAndRun(
                 userId.intValue(), serviceName, projectName, file, safeFiles, forceRefresh, pipelineStepList,
-                ocrDigitalBorn, enableFormulas, enableAltText, altTextProvider, altTextModel);
+                ocrDigitalBorn, enableFormulas, enableAltText, altTextProvider, altTextModel,
+                pageTextFigureMode, enableAccessiblePdf);
 
         return ResponseEntity.ok(Map.of(
                 "jobId", job.jobId,

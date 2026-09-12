@@ -23,6 +23,7 @@ public final class AuraServiceCatalog {
             new ServiceInfo("getLayoutJson", "Get Layout JSON", false),
             new ServiceInfo("enhanceLayoutJsonWithMathpixIfPossible", "Enhance Layout JSON (Mathpix)", false),
             new ServiceInfo("taggingPdf", "Get Accessible PDF (PDF/UA-2)", false),
+            new ServiceInfo("exportPageText", "Export Page Text (ZIP)", false),
             new ServiceInfo("generateAccessibilityReport", "Generate Accessibility Report", false),
             new ServiceInfo("loadToDB", "Load to DB", false),
             new ServiceInfo("detectDigitalBorn", "Detect digital-born PDFs (CSV)", false),

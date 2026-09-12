@@ -71,6 +71,7 @@ CREATE TABLE user_service_access
         'mathpixJsonService',
         'enhanceLayoutJsonWithMathpixIfPossible',
         'taggingPdf',
+        'exportPageText',
         'generateAccessibilityReport',
         'runPipeline'
     ))
@@ -99,6 +100,7 @@ CREATE TABLE usage_log
         'mathpixJsonService',
         'enhanceLayoutJsonWithMathpixIfPossible',
         'taggingPdf',
+        'exportPageText',
         'generateAccessibilityReport',
         'runPipeline'
     ))

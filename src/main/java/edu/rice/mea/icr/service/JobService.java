@@ -46,6 +46,10 @@ public class JobService {
         public String altTextProvider;
         /** Optional model override for the selected provider. */
         public String altTextModel;
+        /** {@code withAltText} or {@code textOnly} for exportPageText service. */
+        public String pageTextFigureMode;
+        /** When true (exportPageText only), also write Tagged-&lt;base&gt;.pdf from the same layout JSON. */
+        public boolean enableAccessiblePdf;
 
         public Job(String jobId, int userId, String serviceName, String projectName) {
             this.jobId = jobId;
@@ -115,6 +119,22 @@ public class JobService {
     public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
                             boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas,
                             boolean enableAltText, String altTextProvider, String altTextModel) {
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices,
+                ocrDigitalBorn, enableFormulas, enableAltText, altTextProvider, altTextModel, null);
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
+                            boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas,
+                            boolean enableAltText, String altTextProvider, String altTextModel,
+                            String pageTextFigureMode) {
+        return createAndRun(userId, serviceName, projectName, file, files, forceRefresh, pipelineServices,
+                ocrDigitalBorn, enableFormulas, enableAltText, altTextProvider, altTextModel, pageTextFigureMode, false);
+    }
+
+    public Job createAndRun(int userId, String serviceName, String projectName, MultipartFile file, MultipartFile[] files,
+                            boolean forceRefresh, List<String> pipelineServices, boolean ocrDigitalBorn, boolean enableFormulas,
+                            boolean enableAltText, String altTextProvider, String altTextModel,
+                            String pageTextFigureMode, boolean enableAccessiblePdf) {
         String jobId = UUID.randomUUID().toString();
         String proj = projectName != null && !projectName.isBlank() ? projectName.trim() : null;
         Job job = new Job(jobId, userId, serviceName, proj);
@@ -125,6 +145,8 @@ public class JobService {
         job.enableAltText = enableAltText;
         job.altTextProvider = altTextProvider != null && !altTextProvider.isBlank() ? altTextProvider.trim() : null;
         job.altTextModel = altTextModel != null && !altTextModel.isBlank() ? altTextModel.trim() : null;
+        job.pageTextFigureMode = pageTextFigureMode != null && !pageTextFigureMode.isBlank() ? pageTextFigureMode.trim() : null;
+        job.enableAccessiblePdf = enableAccessiblePdf;
         jobs.put(jobId, job);
 
         JobPayload payload;

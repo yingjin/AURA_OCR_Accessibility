@@ -37,7 +37,7 @@ public class CreateAdminUtil {
     private static final List<String> SERVICES = Arrays.asList(
             "getOCR", "getSearchablePDF", "getAzureSearchablePDF", "getLayoutJson", "loadToDB", "detectDigitalBorn",
             "upload", "mathpixJsonService", "enhanceLayoutJsonWithMathpixIfPossible",
-            "taggingPdf", "generateAccessibilityReport", "runPipeline"
+            "taggingPdf", "exportPageText", "generateAccessibilityReport", "runPipeline"
     );
 
     public static void main(String[] args) {

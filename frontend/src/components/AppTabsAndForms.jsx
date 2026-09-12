@@ -11,6 +11,7 @@ const SERVICES = [
   // Special: supports either project mode (no files) or upload mode (multiple files)
   { id: 'enhanceLayoutJsonWithMathpixIfPossible', label: 'Enhance Layout JSON (Mathpix)', needsProject: false, needsFile: false, needsMultipleFiles: false },
   { id: 'taggingPdf', label: 'Get Accessible PDF (PDF/UA-2)', needsProject: false, needsFile: false, needsMultipleFiles: false },
+  { id: 'exportPageText', label: 'Export Page Text (ZIP)', needsProject: false, needsFile: false, needsMultipleFiles: false },
   { id: 'generateAccessibilityReport', label: 'Generate Accessibility Report', needsProject: false, needsFile: false, needsMultipleFiles: false },
   { id: 'loadToDB', label: 'Load to DB', needsProject: true, needsFile: false, needsMultipleFiles: false },
   { id: 'detectDigitalBorn', label: 'Detect digital-born PDFs (CSV)', needsProject: false, needsFile: false, needsMultipleFiles: false },
@@ -25,6 +26,7 @@ const SERVICE_OPTIONS = [
   { id: 'getLayoutJson', label: 'Get Layout JSON' },
   { id: 'enhanceLayoutJsonWithMathpixIfPossible', label: 'Enhance Layout JSON (Mathpix)' },
   { id: 'taggingPdf', label: 'Get Accessible PDF (PDF/UA-2)' },
+  { id: 'exportPageText', label: 'Export Page Text (ZIP)' },
   { id: 'generateAccessibilityReport', label: 'Generate Accessibility Report' },
   { id: 'loadToDB', label: 'Load to DB' },
   { id: 'detectDigitalBorn', label: 'Detect digital-born PDFs (CSV)' },
@@ -41,6 +43,7 @@ const SERVICE_LABELS = {
   getLayoutJson: 'Get Layout JSON',
   enhanceLayoutJsonWithMathpixIfPossible: 'Enhance Layout JSON (Mathpix)',
   taggingPdf: 'Get Accessible PDF (PDF/UA-2)',
+  exportPageText: 'Export Page Text (ZIP)',
   generateAccessibilityReport: 'Generate Accessibility Report',
   detectDigitalBorn: 'Detect digital-born PDFs (CSV)',
 };
@@ -66,12 +69,12 @@ const DEFAULT_PIPELINE_STEPS = {
 const HIDDEN_LEGACY_SERVICES = new Set(['upload', 'uploadLayoutJson', 'uploadSearchablePDF']);
 
 function normalizeProjectNameForDisplay(serviceId, projectName) {
-  if ((serviceId === 'taggingPdf' || serviceId === 'generateAccessibilityReport' || serviceId === 'getLayoutJson' || serviceId === 'getSearchablePDF' || serviceId === 'uploadSearchablePDF' || serviceId === 'detectDigitalBorn') && projectName === 'upload') return null;
+  if ((serviceId === 'taggingPdf' || serviceId === 'exportPageText' || serviceId === 'generateAccessibilityReport' || serviceId === 'getLayoutJson' || serviceId === 'getSearchablePDF' || serviceId === 'uploadSearchablePDF' || serviceId === 'detectDigitalBorn') && projectName === 'upload') return null;
   return projectName;
 }
 
 function projectBucketKey(serviceId, projectName) {
-  if ((serviceId === 'taggingPdf' || serviceId === 'generateAccessibilityReport' || serviceId === 'getLayoutJson' || serviceId === 'getSearchablePDF' || serviceId === 'uploadSearchablePDF' || serviceId === 'detectDigitalBorn') && (projectName == null || projectName === '')) return 'upload';
+  if ((serviceId === 'taggingPdf' || serviceId === 'exportPageText' || serviceId === 'generateAccessibilityReport' || serviceId === 'getLayoutJson' || serviceId === 'getSearchablePDF' || serviceId === 'uploadSearchablePDF' || serviceId === 'detectDigitalBorn') && (projectName == null || projectName === '')) return 'upload';
   return projectName;
 }
 
@@ -91,6 +94,7 @@ const SERVICE_LABELS_JOBS = {
   getLayoutJson: 'Get Layout JSON',
   enhanceLayoutJsonWithMathpixIfPossible: 'Enhance Layout JSON (Mathpix)',
   taggingPdf: 'Get Accessible PDF (PDF/UA-2)',
+  exportPageText: 'Export Page Text (ZIP)',
   generateAccessibilityReport: 'Generate Accessibility Report',
   loadToDB: 'Load to DB',
   detectDigitalBorn: 'Detect digital-born PDFs (CSV)',
@@ -436,6 +440,7 @@ export function DownloadsTab({ refreshKey }) {
   function getSubdirForService(serviceId) {
     if (serviceId === 'mathpixJsonService' || serviceId === 'getLayoutJson' || serviceId === 'enhanceLayoutJsonWithMathpixIfPossible') return 'layoutJson';
     if (serviceId === 'getSearchablePDF' || serviceId === 'uploadSearchablePDF' || serviceId === 'taggingPdf') return 'searchablePDF';
+    if (serviceId === 'exportPageText') return 'pageText';
     if (serviceId === 'generateAccessibilityReport') return 'accessibilityReports';
     if (serviceId === 'detectDigitalBorn') return 'digitalBornReports';
     if (serviceId === 'getAzureSearchablePDF') return 'AzureSearchablePDF';
@@ -535,6 +540,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
   const [enhanceMode, setEnhanceMode] = useState('upload'); // 'upload' | 'project' — default: upload
   const [layoutJsonMode, setLayoutJsonMode] = useState('upload'); // 'upload' | 'project' — default: upload
   const [taggingMode, setTaggingMode] = useState('upload'); // 'upload' | 'project' — default: upload
+  const [pageTextMode, setPageTextMode] = useState('upload'); // 'upload' | 'project' — default: upload
   const [detectDigitalBornMode, setDetectDigitalBornMode] = useState('upload'); // 'upload' | 'project' — default: upload
   const [auraSearchablePdfMode, setAuraSearchablePdfMode] = useState('upload'); // 'upload' | 'project' — default: upload
   const [accessibilityReportMode, setAccessibilityReportMode] = useState('upload'); // 'upload' | 'project' — default: upload
@@ -544,6 +550,8 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
   const [forceRefresh, setForceRefresh] = useState(false);
   const [enableFormulas, setEnableFormulas] = useState(false);
   const [enableAltText, setEnableAltText] = useState(false);
+  const [pageTextFigureMode, setPageTextFigureMode] = useState('withAltText'); // 'withAltText' | 'textOnly'
+  const [enableAccessiblePdf, setEnableAccessiblePdf] = useState(false);
   const [altTextProvider, setAltTextProvider] = useState('');
   const [altTextModel, setAltTextModel] = useState('');
   const [loading, setLoading] = useState(false);
@@ -561,6 +569,9 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
     }
     if (s.id === 'generateAccessibilityReport') {
       return userServices.includes('generateAccessibilityReport') || userServices.includes('taggingPdf');
+    }
+    if (s.id === 'exportPageText') {
+      return userServices.includes('exportPageText') || userServices.includes('taggingPdf');
     }
     return userServices.includes(s.id);
   });
@@ -617,6 +628,9 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
     } else if (selected.id === 'taggingPdf') {
       if (taggingMode === 'project' && !project.trim()) return;
       if (taggingMode === 'upload' && files.length === 0) return;
+    } else if (selected.id === 'exportPageText') {
+      if (pageTextMode === 'project' && !project.trim()) return;
+      if (pageTextMode === 'upload' && files.length === 0) return;
     } else if (selected.id === 'detectDigitalBorn') {
       if (detectDigitalBornMode === 'project' && !project.trim()) return;
       if (detectDigitalBornMode === 'upload' && files.length === 0) return;
@@ -644,7 +658,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
         if (res.ok) { const filesList = Array.isArray(data.files) ? data.files.join(', ') : ''; setResult(filesList && data.layoutJsonDir ? `Mathpix JSON generated in layoutJson: ${filesList}` : data.message || 'Mathpix processing completed.'); if (onRefreshDownloads) onRefreshDownloads(); } else setResult(data.error || 'Mathpix processing failed');
         return;
       }
-      if (selected.id === 'enhanceLayoutJsonWithMathpixIfPossible' || selected.id === 'getLayoutJson' || selected.id === 'taggingPdf' || selected.id === 'detectDigitalBorn' || selected.id === 'getSearchablePDF' || selected.id === 'generateAccessibilityReport' || selected.id === 'runPipeline') {
+      if (selected.id === 'enhanceLayoutJsonWithMathpixIfPossible' || selected.id === 'getLayoutJson' || selected.id === 'taggingPdf' || selected.id === 'exportPageText' || selected.id === 'detectDigitalBorn' || selected.id === 'getSearchablePDF' || selected.id === 'generateAccessibilityReport' || selected.id === 'runPipeline') {
         const form = new FormData();
         form.append('serviceName', selected.id);
         if (selected.id === 'runPipeline') {
@@ -685,6 +699,12 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
           } else {
             files.forEach((f) => form.append('files', f));
           }
+        } else if (selected.id === 'exportPageText') {
+          if (pageTextMode === 'project') {
+            form.append('projectName', project.trim());
+          } else {
+            files.forEach((f) => form.append('files', f));
+          }
         } else {
           // taggingPdf: default upload mode
           if (taggingMode === 'project') {
@@ -694,13 +714,17 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
           }
         }
         if (forceRefresh) form.append('forceRefresh', 'true');
-        if (enableFormulas && (selected.id === 'getLayoutJson' || selected.id === 'getSearchablePDF' || selected.id === 'taggingPdf' || selected.id === 'runPipeline')) {
+        if (enableFormulas && (selected.id === 'getLayoutJson' || selected.id === 'getSearchablePDF' || selected.id === 'taggingPdf' || selected.id === 'exportPageText' || selected.id === 'runPipeline')) {
           form.append('enableFormulas', 'true');
         }
-        if (enableAltText && (selected.id === 'taggingPdf' || selected.id === 'runPipeline')) {
+        if (enableAltText && (selected.id === 'taggingPdf' || selected.id === 'exportPageText' || selected.id === 'runPipeline')) {
           form.append('enableAltText', 'true');
           if (altTextProvider) form.append('altTextProvider', altTextProvider);
           if (altTextModel) form.append('altTextModel', altTextModel);
+        }
+        if (selected.id === 'exportPageText') {
+          form.append('pageTextFigureMode', pageTextFigureMode);
+          if (enableAccessiblePdf) form.append('enableAccessiblePdf', 'true');
         }
         const res = await fetch('/api/jobs/submit', { method: 'POST', body: form, credentials: 'include' });
         const data = await res.json().catch(() => ({}));
@@ -747,6 +771,8 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
         ? (layoutJsonMode === 'project' ? project.trim().length > 0 : files.length > 0)
         : serviceId === 'taggingPdf'
         ? (taggingMode === 'project' ? project.trim().length > 0 : files.length > 0)
+        : serviceId === 'exportPageText'
+        ? (pageTextMode === 'project' ? project.trim().length > 0 : files.length > 0)
         : serviceId === 'detectDigitalBorn'
           ? (detectDigitalBornMode === 'project' ? project.trim().length > 0 : files.length > 0)
         : serviceId === 'getSearchablePDF'
@@ -761,7 +787,7 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
     <div className="card form-card">
       <p className="form-intro">Choose a service and provide required information. Click Run to submit the job.</p>
       <form onSubmit={handleSubmit}>
-        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); setEnableFormulas(false); setEnableAltText(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
+        <div className="form-row"><label className="service-label"><span>Service</span><select value={serviceId} onChange={(e) => { setServiceId(e.target.value); setFile(null); setFiles([]); setProject(''); setEnhanceMode('upload'); setLayoutJsonMode('upload'); setTaggingMode('upload'); setPageTextMode('upload'); setDetectDigitalBornMode('upload'); setAuraSearchablePdfMode('upload'); setAccessibilityReportMode('upload'); setPipelineMode('upload'); setPipelineSteps({ ...DEFAULT_PIPELINE_STEPS }); setOcrDigitalBorn(false); setForceRefresh(false); setEnableFormulas(false); setEnableAltText(false); setPageTextFigureMode('withAltText'); setEnableAccessiblePdf(false); }}>{availableServices.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label></div>
         {serviceId === 'getAzureSearchablePDF' && <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>How it works:</strong> For PDFs, the app removes the existing content (including any text layer and tags) and rebuilds the pages as images, then sends that to Azure to add a single new OCR layer. This avoids duplicate or repeating text. Image files (PNG, TIFF, JPEG) are sent as-is. Note: tagging and alternate text from the original PDF are not preserved in the output.</div>}
         {serviceId === 'runPipeline' && (
           <>
@@ -1396,7 +1422,152 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
               </div>
             )}
             <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}>
-              <strong>Output:</strong> Tags the uploaded PDF (digital-born, OCRed, or scanned) directly into <code>Tagged-&lt;name&gt;.pdf</code> in <code>searchablePDF/</code>. No re-OCR step is performed — the visual layer comes from the source PDF and tag structure comes from a cached layout JSON. If no layout JSON is found (under <code>&lt;name&gt;.mathpix-layout.json</code>, <code>&lt;name&gt;.json</code>, or the same names with/without an <code>OCRed-</code> prefix), one is generated from Azure on the fly.
+              <strong>Output:</strong> Tags the uploaded PDF (digital-born, OCRed, or scanned) directly into <code>Tagged-&lt;name&gt;.pdf</code> in <code>searchablePDF/</code>. No re-OCR step is performed — the visual layer comes from the source PDF and tag structure comes from a cached layout JSON. If no layout JSON is found, one is generated from Azure on the fly.
+            </div>
+          </>
+        )}
+
+        {serviceId === 'exportPageText' && (
+          <>
+            <div className="form-row mode-options-row">
+              <span className="label-span">Mode</span>
+              <table className="mode-options-table">
+                <tbody>
+                  <tr className="mode-options-tr" onClick={() => { setPageTextMode('upload'); setProject(''); }}>
+                    <td className="mode-options-control">
+                      <input
+                        type="radio"
+                        id="pageTextMode-upload"
+                        name="pageTextMode"
+                        checked={pageTextMode === 'upload'}
+                        onChange={() => { setPageTextMode('upload'); setProject(''); }}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextMode-upload">Upload (default) — one or more PDFs or images</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => { setPageTextMode('project'); setFiles([]); }}>
+                    <td className="mode-options-control">
+                      <input
+                        type="radio"
+                        id="pageTextMode-project"
+                        name="pageTextMode"
+                        checked={pageTextMode === 'project'}
+                        onChange={() => { setPageTextMode('project'); setFiles([]); }}
+                      />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextMode-project">Project (all supported files in project folder)</label>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {pageTextMode === 'upload' && (
+              <div className="form-row">
+                <label>
+                  <span>File(s) — may choose multiple</span>
+                  <input type="file" accept=".pdf,.png,.tif,.tiff,.jpg,.jpeg,.bmp" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} />
+                  {files.length > 0 && <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--muted)' }}>{files.length} file(s) selected</div>}
+                </label>
+              </div>
+            )}
+            {pageTextMode === 'project' && (
+              <div className="form-row">
+                <label>
+                  <span>Project name</span>
+                  <input type="text" value={project} onChange={(e) => setProject(e.target.value)} placeholder="project folder name" />
+                </label>
+              </div>
+            )}
+            <div className="form-row mode-options-row">
+              <span className="label-span">Options</span>
+              <table className="mode-options-table">
+                <tbody>
+                  <tr className="mode-options-tr" onClick={() => setForceRefresh((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input type="checkbox" id="pageTextForceRefresh" checked={forceRefresh} onChange={(e) => setForceRefresh(e.target.checked)} onClick={(e) => e.stopPropagation()} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextForceRefresh">Force refresh — delete cached layout JSON and regenerate from Azure</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => setEnableFormulas((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input type="checkbox" id="pageTextEnableFormulas" checked={enableFormulas} onChange={(e) => setEnableFormulas(e.target.checked)} onClick={(e) => e.stopPropagation()} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextEnableFormulas">Enable formulas — Azure layout formula feature</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => anyAltTextConfigured && setEnableAltText((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input type="checkbox" id="pageTextEnableAltText" checked={enableAltText} disabled={!anyAltTextConfigured} onChange={(e) => setEnableAltText(e.target.checked)} onClick={(e) => e.stopPropagation()} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextEnableAltText">
+                        Generate figure alt text — vision LLM (for [alternate text: …] markers)
+                        {!anyAltTextConfigured && ' — configure an API key in application.properties'}
+                      </label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => setEnableAccessiblePdf((v) => !v)}>
+                    <td className="mode-options-control">
+                      <input type="checkbox" id="pageTextEnableAccessiblePdf" checked={enableAccessiblePdf} onChange={(e) => setEnableAccessiblePdf(e.target.checked)} onClick={(e) => e.stopPropagation()} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageTextEnableAccessiblePdf">
+                        Also generate accessible PDF (PDF/UA-2) — writes <code>Tagged-&lt;name&gt;.pdf</code> from the same layout JSON (no extra Azure call)
+                      </label>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {enableAltText && anyAltTextConfigured && (
+              <div className="form-row" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <label>
+                  <span>Alt-text provider</span>
+                  <select value={altTextProvider || altTextConfig?.defaultProvider || ''} onChange={(e) => setAltTextProvider(e.target.value)}>
+                    {altTextProviders.map((p) => (
+                      <option key={p.id} value={p.id} disabled={!p.configured}>{p.label}{p.configured ? '' : ' (not configured)'}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>Model</span>
+                  <select value={altTextModel || ''} onChange={(e) => setAltTextModel(e.target.value)}>
+                    {altModelOptions.map((m) => (<option key={m} value={m}>{m}</option>))}
+                  </select>
+                </label>
+              </div>
+            )}
+            <div className="form-row mode-options-row">
+              <span className="label-span">Output format</span>
+              <table className="mode-options-table">
+                <tbody>
+                  <tr className="mode-options-tr" onClick={() => setPageTextFigureMode('textOnly')}>
+                    <td className="mode-options-control">
+                      <input type="radio" id="pageText-textOnly" name="pageTextFigureMode" checked={pageTextFigureMode === 'textOnly'} onChange={() => setPageTextFigureMode('textOnly')} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageText-textOnly">Text only — paragraphs and formulas; omit figures</label>
+                    </td>
+                  </tr>
+                  <tr className="mode-options-tr" onClick={() => setPageTextFigureMode('withAltText')}>
+                    <td className="mode-options-control">
+                      <input type="radio" id="pageText-withAltText" name="pageTextFigureMode" checked={pageTextFigureMode === 'withAltText'} onChange={() => setPageTextFigureMode('withAltText')} />
+                    </td>
+                    <td className="mode-options-label">
+                      <label htmlFor="pageText-withAltText">Text with alternate text — figures as [alternate text: …] in reading order</label>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}>
+              <strong>Output:</strong> One layout JSON resolution per file, then page text (<code>&lt;name&gt;-page-text.zip</code> under <code>pageText/</code>) and optionally an accessible PDF (<code>Tagged-&lt;name&gt;.pdf</code> under <code>searchablePDF/</code>). Tagging reuses the same JSON — no second Azure layout call.
             </div>
           </>
         )}
@@ -1482,13 +1653,13 @@ export function IcrForm({ user, displayServiceIds, altTextConfig, onRefreshDownl
           </>
         )}
 
-        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needProject && (
+        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'exportPageText' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needProject && (
           <div className="form-row"><label><span>Project name</span><input type="text" value={project} onChange={(e) => setProject(e.target.value)} placeholder="project folder name" /></label></div>
         )}
-        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needFile && needMultipleFiles && (
+        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'exportPageText' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needFile && needMultipleFiles && (
           <div className="form-row"><label><span>File(s) - may choose multiple</span><input type="file" accept=".pdf,.png,.tif,.tiff,.jpg,.jpeg,.bmp" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} />{files.length > 0 && <div style={{ marginTop: '0.5rem', fontSize: '0.875rem', color: 'var(--muted)' }}>{files.length} file(s) selected</div>}</label></div>
         )}
-        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needFile && !needMultipleFiles && (
+        {serviceId !== 'enhanceLayoutJsonWithMathpixIfPossible' && serviceId !== 'getLayoutJson' && serviceId !== 'detectDigitalBorn' && serviceId !== 'taggingPdf' && serviceId !== 'exportPageText' && serviceId !== 'getSearchablePDF' && serviceId !== 'generateAccessibilityReport' && serviceId !== 'runPipeline' && needFile && !needMultipleFiles && (
           <div className="form-row"><label><span>File</span><input type="file" accept=".pdf,.png,.tif,.tiff,.jpg,.jpeg,.bmp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label></div>
         )}
         {serviceId === 'mathpixJsonService' && (<><div className="form-row"><label><span>Mathpix pages (optional)</span><input type="text" value={mathpixPages} onChange={(e) => setMathpixPages(e.target.value)} placeholder='Examples: "1", "3-5", "1,3-5" (leave blank for all pages)' /></label></div><div className="service-info" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(0, 32, 91, 0.06)', border: '1px solid #ADC7DC', borderRadius: '6px', fontSize: '0.875rem', color: 'var(--text, #333)' }}><strong>Mathpix JSON:</strong> Upload a PDF and optionally specify page numbers or ranges (e.g. <code>1</code>, <code>3-5</code>, <code>1,3-5</code>). If left blank, all pages of the PDF are sent to Mathpix. Output: <code>*_all.mathpix.json</code> (or page-ranged) in <code>layoutJson/</code>, and the matching Word file in <code>mathpixDocs/</code>.</div></>)}

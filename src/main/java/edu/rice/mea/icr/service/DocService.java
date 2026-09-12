@@ -22,6 +22,7 @@ import edu.rice.mea.icr.db.Rawdata;
 import edu.rice.mea.icr.pdfDoc.ExtractFormulaCropsFromLayoutJson;
 import edu.rice.mea.icr.pdfDoc.GenerateSearchablePDF;
 import edu.rice.mea.icr.pdfDoc.ITextTaggedPDF;
+import edu.rice.mea.icr.pdfDoc.LayoutPageTextExporter;
 import edu.rice.mea.icr.pdfDoc.PdfTextLayerStripper;
 import edu.rice.mea.icr.pdfDoc.VeraPDFReporter;
 import edu.rice.mea.icr.vision.DocIntelligence;
@@ -70,6 +71,7 @@ public class DocService {
     private static final String ACCESSIBILITY_REPORTS_DIR = "accessibilityReports";
     public static final String DIGITAL_BORN_REPORT_FILENAME = "digital_born_report.csv";
     public static final String DIGITAL_BORN_REPORTS_SUBDIR = "digitalBornReports";
+    public static final String PAGE_TEXT_DIR = "pageText";
     private final String key;
     private final String endpoint;
     private final String baseDir;
@@ -932,6 +934,190 @@ public class DocService {
         return response;
     }
 
+    private static LayoutPageTextExporter.FigureTextMode parsePageTextFigureMode(String mode) {
+        if (mode != null && "textOnly".equalsIgnoreCase(mode.trim())) {
+            return LayoutPageTextExporter.FigureTextMode.TEXT_ONLY;
+        }
+        return LayoutPageTextExporter.FigureTextMode.WITH_ALT_TEXT;
+    }
+
+    private File writePageTextZip(File layoutJsonFile, String pageTextDirPath, String sourceBaseName,
+                                  String pageTextFigureMode) throws IOException {
+        File pageTextDir = new File(pageTextDirPath);
+        pageTextDir.mkdirs();
+        return LayoutPageTextExporter.exportZip(
+                layoutJsonFile, pageTextDir, sourceBaseName, parsePageTextFigureMode(pageTextFigureMode));
+    }
+
+    /**
+     * Project mode: resolves layout JSON per source file, writes per-page text files and a zip under
+     * {@code pageText/}. Optionally writes {@code Tagged-&lt;base&gt;.pdf} using the same JSON.
+     */
+    public String exportPageTextFromProject(String projectName, Integer userId, boolean forceRefresh,
+                                            boolean enableFormulas, boolean enableAltText,
+                                            String altTextProvider, String altTextModel,
+                                            String pageTextFigureMode, boolean enableAccessiblePdf) throws IOException {
+        if (baseDir == null || baseDir.isEmpty()) {
+            throw new IllegalStateException("doci.baseDIR is not configured in application.properties");
+        }
+        String projectPath = getProjectPath(userId, projectName);
+        File projectDir = new File(projectPath);
+        if (!projectDir.exists() || !projectDir.isDirectory()) {
+            throw new IllegalArgumentException("Project folder does not exist: " + projectPath);
+        }
+        Path projectPathAbsolute = Paths.get(projectPath).toAbsolutePath().normalize();
+        String layoutJsonDirPath = projectPathAbsolute + File.separator + "layoutJson" + File.separator;
+        String pageTextDirPath = projectPathAbsolute + File.separator + PAGE_TEXT_DIR + File.separator;
+        String searchablePdfDirPath = projectPathAbsolute + File.separator + "searchablePDF" + File.separator;
+        new File(pageTextDirPath).mkdirs();
+
+        List<File> sourceFiles = DocIntelligence.LoadProjectFiles(projectPathAbsolute.toString());
+        if (sourceFiles == null) sourceFiles = new ArrayList<>();
+        logger.info("exportPageTextFromProject: projectPath={}, {} source file(s), figureMode={}, enableAccessiblePdf={}",
+                projectPathAbsolute, sourceFiles.size(), pageTextFigureMode, enableAccessiblePdf);
+        StringBuilder returnMessage = new StringBuilder();
+
+        for (File sourceFile : sourceFiles) {
+            String fileName = sourceFile.getName();
+            int lastDot = fileName.lastIndexOf('.');
+            String baseName = (lastDot > 0) ? fileName.substring(0, lastDot) : fileName;
+            try {
+                File layoutJsonFile = resolveLayoutJsonForTagging(
+                        sourceFile, layoutJsonDirPath, projectName, userId, forceRefresh, enableFormulas);
+                if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
+                    usageLogService.logUsage(userId, fileName, "failed", sourceFile.length(), projectName, "exportPageText");
+                    returnMessage.append("Failed ").append(fileName).append(": could not get layout JSON. ");
+                    continue;
+                }
+                try {
+                    layoutJsonAltTextService.enhanceLayoutJsonWithAltTextIfPossible(
+                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(),
+                            forceRefresh, enableAltText, altTextProvider, altTextModel);
+                } catch (Exception altEx) {
+                    logger.warn("Alt-text enhancement failed for {}; continuing page-text export: {}",
+                            fileName, altEx.getMessage());
+                }
+                File zipFile = writePageTextZip(layoutJsonFile, pageTextDirPath, baseName, pageTextFigureMode);
+                returnMessage.append("Exported page text for ").append(fileName)
+                        .append(" → ").append(zipFile.getName()).append(". ");
+                String taggedName = generateTaggedPdfIfEnabled(
+                        sourceFile, layoutJsonFile, new File(searchablePdfDirPath), baseName, enableAccessiblePdf);
+                if (taggedName != null) {
+                    returnMessage.append("Tagged ").append(fileName).append(" → ").append(taggedName).append(". ");
+                } else if (enableAccessiblePdf) {
+                    returnMessage.append("Accessible PDF failed for ").append(fileName).append(". ");
+                }
+                usageLogService.logUsage(userId, fileName, "completed", sourceFile.length(), projectName, "exportPageText");
+            } catch (Exception e) {
+                logger.warn("exportPageTextFromProject: failed for {}: {}", fileName, e.getMessage());
+                usageLogService.logUsage(userId, fileName, "failed", sourceFile.length(), projectName, "exportPageText");
+                returnMessage.append("Failed ").append(fileName).append(": ").append(e.getMessage()).append(". ");
+            }
+        }
+        return returnMessage.toString().trim();
+    }
+
+    /**
+     * Upload mode: saves files, resolves layout JSON, writes per-page text + zip under {@code pageText/}.
+     * Optionally writes {@code Tagged-&lt;base&gt;.pdf} using the same JSON.
+     */
+    public Map<String, Object> exportPageTextFromUpload(MultipartFile[] files, Integer userId, boolean forceRefresh,
+                                                        boolean enableFormulas, boolean enableAltText,
+                                                        String altTextProvider, String altTextModel,
+                                                        String pageTextFigureMode, boolean enableAccessiblePdf) throws IOException {
+        if (files == null || files.length == 0) {
+            throw new IllegalArgumentException("No files provided");
+        }
+        String userDirPath = Paths.get(getUserDir(userId)).toAbsolutePath().normalize().toString();
+        if (!userDirPath.endsWith(File.separator)) {
+            userDirPath = userDirPath + File.separator;
+        }
+        String layoutJsonDirPath = userDirPath + "layoutJson" + File.separator;
+        String pageTextDirPath = userDirPath + PAGE_TEXT_DIR + File.separator;
+        String searchablePdfDirPath = userDirPath + "searchablePDF" + File.separator;
+        new File(layoutJsonDirPath).mkdirs();
+        new File(pageTextDirPath).mkdirs();
+
+        List<Map<String, String>> results = new ArrayList<>();
+        for (MultipartFile file : files) {
+            if (file.isEmpty()) continue;
+            String originalFileName = file.getOriginalFilename();
+            if (originalFileName == null || originalFileName.isEmpty()) continue;
+
+            long filesize = file.getSize();
+            Map<String, String> result = new LinkedHashMap<>();
+            result.put("originalName", originalFileName);
+            int lastDot = originalFileName.lastIndexOf('.');
+            String baseName = (lastDot > 0) ? originalFileName.substring(0, lastDot) : originalFileName;
+
+            try {
+                File sourceFile = new File(userDirPath + originalFileName);
+                try (FileOutputStream fos = new FileOutputStream(sourceFile)) {
+                    fos.write(file.getBytes());
+                }
+                File layoutJsonFile = resolveLayoutJsonForTagging(
+                        sourceFile, layoutJsonDirPath, null, userId, forceRefresh, enableFormulas);
+                if (layoutJsonFile == null || !layoutJsonFile.isFile()) {
+                    usageLogService.logUsage(userId, originalFileName, "failed", filesize, null, "exportPageText");
+                    result.put("error", "Could not get layout JSON");
+                    results.add(result);
+                    continue;
+                }
+                try {
+                    layoutJsonAltTextService.enhanceLayoutJsonWithAltTextIfPossible(
+                            sourceFile, layoutJsonFile, layoutJsonFile.getParentFile(),
+                            forceRefresh, enableAltText, altTextProvider, altTextModel);
+                } catch (Exception altEx) {
+                    logger.warn("Alt-text enhancement failed for {}; continuing page-text export: {}",
+                            originalFileName, altEx.getMessage());
+                }
+                File zipFile = writePageTextZip(layoutJsonFile, pageTextDirPath, baseName, pageTextFigureMode);
+                result.put("fileName", zipFile.getName());
+                result.put("filePath", zipFile.getAbsolutePath());
+                result.put("layoutJsonFileName", layoutJsonFile.getName());
+                String taggedName = generateTaggedPdfIfEnabled(
+                        sourceFile, layoutJsonFile, new File(searchablePdfDirPath), baseName, enableAccessiblePdf);
+                if (taggedName != null) {
+                    result.put("taggedPdfFileName", taggedName);
+                } else if (enableAccessiblePdf) {
+                    result.put("taggedPdfError", "ITextTaggedPDF generation failed");
+                }
+                usageLogService.logUsage(userId, originalFileName, "completed", filesize, null, "exportPageText");
+            } catch (Exception e) {
+                logger.warn("exportPageTextFromUpload: failed for {}: {}", originalFileName, e.getMessage());
+                usageLogService.logUsage(userId, originalFileName, "failed", filesize, null, "exportPageText");
+                result.put("error", "Failed: " + e.getMessage());
+            }
+            results.add(result);
+        }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("files", results);
+        return response;
+    }
+
+    /**
+     * When {@code enableAccessiblePdf} is true, writes {@code Tagged-&lt;base&gt;.pdf} from the
+     * already-resolved layout JSON (no extra Azure calls).
+     *
+     * @return tagged file name when generation succeeds, otherwise {@code null}
+     */
+    private String generateTaggedPdfIfEnabled(File sourceFile, File layoutJsonFile, File searchablePdfDir,
+                                              String baseName, boolean enableAccessiblePdf) throws IOException {
+        if (!enableAccessiblePdf || sourceFile == null || layoutJsonFile == null) {
+            return null;
+        }
+        searchablePdfDir.mkdirs();
+        String taggedName = "Tagged-" + stripOcredPrefix(baseName) + ".pdf";
+        File taggedFile = new File(searchablePdfDir, taggedName);
+        boolean ok = ITextTaggedPDF.generate(sourceFile, layoutJsonFile, taggedFile);
+        if (ok) {
+            logger.info("exportPageText: wrote accessible PDF {}", taggedFile.getAbsolutePath());
+            return taggedName;
+        }
+        logger.warn("exportPageText: ITextTaggedPDF failed for {}", sourceFile.getName());
+        return null;
+    }
+
     /**
      * Runs veraPDF PDF/UA-2 validation on each PDF in a project folder and writes
      * HTML reports to {@code accessibilityReports/} (filename suffix
@@ -1349,7 +1535,7 @@ public class DocService {
                 base = userDir;
             } else {
                 if (!"searchablePDF".equals(uploadSubdir) && !"layoutJson".equals(uploadSubdir)
-                        && !ACCESSIBILITY_REPORTS_DIR.equals(uploadSubdir)) {
+                        && !ACCESSIBILITY_REPORTS_DIR.equals(uploadSubdir) && !PAGE_TEXT_DIR.equals(uploadSubdir)) {
                     uploadSubdir = "searchablePDF";
                 }
                 base = userDir + uploadSubdir + File.separator;
@@ -1359,7 +1545,7 @@ public class DocService {
             String safeSubdir = (subdir != null && !subdir.isBlank()) ? subdir.replace("..", "").trim() : "searchablePDF";
             if (!"searchablePDF".equals(safeSubdir) && !"AzureSearchablePDF".equals(safeSubdir) && !"json".equals(safeSubdir)
                     && !"layoutJson".equals(safeSubdir) && !ACCESSIBILITY_REPORTS_DIR.equals(safeSubdir)
-                    && !DIGITAL_BORN_REPORTS_SUBDIR.equals(safeSubdir)) {
+                    && !DIGITAL_BORN_REPORTS_SUBDIR.equals(safeSubdir) && !PAGE_TEXT_DIR.equals(safeSubdir)) {
                 safeSubdir = "searchablePDF";
             }
             if (DIGITAL_BORN_REPORTS_SUBDIR.equals(safeSubdir)) {
@@ -1643,6 +1829,25 @@ public class DocService {
             taggingPdfByProject.put("upload", Map.of("files", taggingPdfUser));
         }
 
+        Map<String, Map<String, List<Map<String, Object>>>> exportPageTextByProject = new LinkedHashMap<>();
+        List<Map<String, Object>> uploadPageText = new ArrayList<>();
+        File pageTextDir = new File(userDir + PAGE_TEXT_DIR + File.separator);
+        if (pageTextDir.isDirectory()) {
+            File[] zips = pageTextDir.listFiles((d, n) -> n != null && n.toLowerCase(Locale.ROOT).endsWith("-page-text.zip"));
+            if (zips != null) {
+                for (File f : zips) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("fileName", f.getName());
+                    m.put("downloadUrl", "/download/pageText/" + f.getName());
+                    m.put("generatedDate", formatter.format(Instant.ofEpochMilli(f.lastModified())));
+                    uploadPageText.add(m);
+                }
+            }
+        }
+        if (!uploadPageText.isEmpty()) {
+            exportPageTextByProject.put("upload", Map.of("files", uploadPageText));
+        }
+
         // getLayoutJson: user/layoutJson/ (upload) and user/projects/*/layoutJson/
         Map<String, Map<String, List<Map<String, Object>>>> getLayoutJsonByProject = new LinkedHashMap<>();
         List<Map<String, Object>> uploadLayout = new ArrayList<>();
@@ -1702,6 +1907,24 @@ public class DocService {
                         }
                         if (!taggedProjFiles.isEmpty()) {
                             taggingPdfByProject.put(projName, Map.of("files", taggedProjFiles));
+                        }
+                    }
+
+                    File projPageText = new File(projDir, PAGE_TEXT_DIR);
+                    if (projPageText.isDirectory()) {
+                        List<Map<String, Object>> pageTextFiles = new ArrayList<>();
+                        File[] zips = projPageText.listFiles((d, n) -> n != null && n.toLowerCase(Locale.ROOT).endsWith("-page-text.zip"));
+                        if (zips != null) {
+                            for (File f : zips) {
+                                Map<String, Object> m = new LinkedHashMap<>();
+                                m.put("fileName", f.getName());
+                                m.put("downloadUrl", "/download/project/" + projName + "/" + PAGE_TEXT_DIR + "/" + f.getName());
+                                m.put("generatedDate", formatter.format(Instant.ofEpochMilli(f.lastModified())));
+                                pageTextFiles.add(m);
+                            }
+                        }
+                        if (!pageTextFiles.isEmpty()) {
+                            exportPageTextByProject.put(projName, Map.of("files", pageTextFiles));
                         }
                     }
 
@@ -1802,6 +2025,10 @@ public class DocService {
 
         if (!taggingPdfByProject.isEmpty()) {
             byService.put("taggingPdf", taggingPdfByProject);
+        }
+
+        if (!exportPageTextByProject.isEmpty()) {
+            byService.put("exportPageText", exportPageTextByProject);
         }
 
         if (!generateAccessibilityReportByProject.isEmpty()) {

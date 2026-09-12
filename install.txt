@@ -1,0 +1,571 @@
+AURA — Production install on Red Hat Enterprise Linux / Rocky Linux
+====================================================================
+
+Audience: system administrators deploying AURA (Accessible Understanding &
+Remediation Assistant) behind nginx for production use.
+
+Architecture (recommended)
+--------------------------
+  Internet / campus users
+           |
+           v
+     nginx (443/TLS)     <-- serves React static UI + reverse-proxies API
+           |
+           +--> /           static files from /opt/aura/app/frontend
+           +--> /api /login /logout /upload* /download /get* /loadToDB
+                    |
+                    v
+            Spring Boot jar (127.0.0.1:8081 only)
+                    |
+         +----------+----------+
+         |                     |
+   PostgreSQL 14+        Asset store on disk
+                         (doci.baseDIR=/opt/aura/assetstore/)
+
+The UI calls same-origin paths (/api, /login, …). In production builds those
+requests go to nginx, which proxies them to the Java backend. Do not expose
+port 8081 publicly.
+
+
+1. Supported platforms
+----------------------
+  - Red Hat Enterprise Linux 8/9
+  - Rocky Linux 8/9 (and compatible clones: AlmaLinux, etc.)
+  - x86_64 (aarch64 works if you install matching JDKs)
+
+Commands below use `dnf` (RHEL/Rocky 8+). Replace hostnames and paths as needed.
+
+
+2. Prerequisites (accounts & keys)
+----------------------------------
+Required before go-live:
+  - Azure Document Intelligence endpoint + API key
+  - Hostname / DNS for the public site (example: aura.example.edu)
+  - TLS certificate (institutional cert or Let’s Encrypt)
+  - SMTP/admin contact for ops alerts (optional but recommended)
+
+Optional API keys (enable only if you need the features):
+  - Mathpix (formula enrichment)
+  - OpenAI / Gemini / Claude (figure alternate text)
+
+
+3. System packages
+------------------
+Run as root (or with sudo):
+
+  # Base tools
+  dnf -y update
+  dnf -y install git curl wget tar unzip firewalld policycoreutils-python-utils
+
+  # Java 17 — install the FULL packages, not headless-only.
+  # PDFBox / accessible PDF need native libs (libjavajpeg, lcms, …).
+  # java-17-openjdk-headless alone causes:
+  #   UnsatisfiedLinkError: no javajpeg in system library path
+  # and jobs stick at Status: running with ExceptionInInitializerError.
+  dnf -y install java-17-openjdk java-17-openjdk-devel
+  # Confirm full (non-headless) install:
+  java -version          # 17.x
+  ls "$(dirname $(dirname $(readlink -f $(which java))))/lib"/libjavajpeg.so*
+  # Should list libjavajpeg.so — if "No such file", install java-17-openjdk again.
+  echo $JAVA_HOME        # set if empty, e.g.:
+  # export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+
+  # PostgreSQL 14+ (module stream name may vary by OS version)
+  # Rocky/RHEL 9 example:
+  dnf -y module reset postgresql
+  dnf -y module enable postgresql:16
+  dnf -y install postgresql-server postgresql
+
+  # nginx
+  dnf -y install nginx
+
+  # Node.js 20 LTS (for building the React UI on this host; optional if you
+  # build elsewhere and copy frontend/dist)
+  dnf -y module enable nodejs:20
+  dnf -y install nodejs
+  node -v    # v20.x
+  npm -v
+
+Enable services:
+
+  systemctl enable --now firewalld
+  systemctl enable --now nginx
+
+
+4. Create application user and directories
+-----------------------------------------
+Run as root:
+
+  useradd --system --home-dir /opt/aura --shell /sbin/nologin pcast
+  mkdir -p /opt/aura/{app/backend,app/frontend,app/config,logs,workspace,assetstore}
+  chown -R pcast:pcast /opt/aura
+  chmod 750 /opt/aura
+  chmod 700 /opt/aura/assetstore
+  # nginx must read the static UI (group-readable)
+  chgrp -R nginx /opt/aura/app/frontend
+  chmod -R g+rX /opt/aura/app/frontend
+
+
+5. PostgreSQL (local)
+---------------------
+Initialize and start (first time only):
+
+  postgresql-setup --initdb
+  # On some releases:
+  # /usr/bin/postgresql-setup --initdb
+  systemctl enable --now postgresql
+
+Create role and database (as postgres OS user):
+
+  sudo -u postgres psql <<'SQL'
+  CREATE USER pcast WITH PASSWORD 'CHANGE_ME_STRONG_DB_PASSWORD';
+  CREATE DATABASE pcast OWNER pcast;
+  GRANT ALL PRIVILEGES ON DATABASE pcast TO pcast;
+  SQL
+
+If peer auth blocks TCP login from the app, edit
+  /var/lib/pgsql/data/pg_hba.conf
+and ensure a line like:
+
+  # TYPE  DATABASE  USER  ADDRESS       METHOD
+  local   all       all                 peer
+  host    pcast     pcast 127.0.0.1/32  scram-sha-256
+  host    pcast     pcast ::1/128       scram-sha-256
+
+Then:
+
+  systemctl reload postgresql
+
+Load schema and seed (from the AURA git checkout):
+
+  cd /opt/aura/workspace   # see section 6
+  PGPASSWORD='CHANGE_ME_STRONG_DB_PASSWORD' \
+    psql -h 127.0.0.1 -U pcast -d pcast -f src/main/resources/Database/InitDB.sql
+  PGPASSWORD='CHANGE_ME_STRONG_DB_PASSWORD' \
+    psql -h 127.0.0.1 -U pcast -d pcast -f src/main/resources/Database/SeedUsers.sql
+
+Default seed login (CHANGE IMMEDIATELY in production):
+  username: icrtest
+  password: password
+
+
+6. Obtain and build AURA
+------------------------
+As a deploy user (or root, then fix ownership):
+
+  mkdir -p /opt/aura/workspace
+  git clone https://github.com/yingjin/AURA_OCR_Accessibility.git /opt/aura/workspace
+  cd /opt/aura/workspace
+  # Optionally pin a release:
+  # git checkout v1.0.0
+
+6.1 Backend jar
+
+  cd /opt/aura/workspace
+  ./mvnw -DskipTests package
+  # Artifact: target/icr-1.0.0.jar  (version may match pom.xml)
+
+  install -o pcast -g pcast -m 640 target/icr-*.jar /opt/aura/app/backend/aura.jar
+
+6.2 Frontend static build
+
+  cd /opt/aura/workspace/frontend
+  npm ci
+  npm run build
+  # Output: frontend/dist/
+
+  rsync -a --delete dist/ /opt/aura/app/frontend/
+  chown -R pcast:nginx /opt/aura/app/frontend
+  chmod -R g+rX /opt/aura/app/frontend
+  # SELinux context for web content:
+  chcon -R -t httpd_sys_content_t /opt/aura/app/frontend || true
+  semanage fcontext -a -t httpd_sys_content_t '/opt/aura/app/frontend(/.*)?' 2>/dev/null || true
+  restorecon -Rv /opt/aura/app/frontend
+
+
+7. Application configuration
+----------------------------
+Create /opt/aura/app/config/application.properties (mode 640, owner pcast):
+
+  install -o pcast -g pcast -m 640 /dev/null /opt/aura/app/config/application.properties
+
+Minimal production contents:
+
+  server.port=8081
+  server.address=127.0.0.1
+  server.tomcat.connection-timeout=600000
+
+  spring.servlet.multipart.enabled=true
+  spring.servlet.multipart.file-size-threshold=2KB
+  spring.servlet.multipart.max-file-size=500MB
+  spring.servlet.multipart.max-request-size=500MB
+
+  doci.baseDIR=/opt/aura/assetstore/
+  doci.endpoint=https://YOUR_RESOURCE.cognitiveservices.azure.com/
+  doci.key=YOUR_AZURE_DOC_INTELLIGENCE_KEY
+  doci.url=jdbc:postgresql://127.0.0.1:5432/pcast
+  doci.username=pcast
+  doci.password=CHANGE_ME_STRONG_DB_PASSWORD
+
+  # Optional — figure alt text / Mathpix
+  # doci.alttext.default-provider=openai
+  # doci.openai.api_key=...
+  # doci.mathpix.api_key=...
+  # doci.mathpix.app_id=...
+
+  doci.ui.display-services=
+
+Notes:
+  - server.address=127.0.0.1 keeps Tomcat off the public interface.
+  - Trailing slash on doci.baseDIR is recommended.
+  - Never commit real keys; keep this file outside the git tree.
+  - Ensure pcast can write the asset store:
+      chown -R pcast:pcast /opt/aura/assetstore
+
+
+8. systemd unit (Spring Boot)
+-----------------------------
+Create /etc/systemd/system/aura.service:
+
+  [Unit]
+  Description=AURA OCR & PDF Accessibility Toolkit
+  After=network-online.target postgresql.service
+  Wants=network-online.target
+
+  [Service]
+  Type=simple
+  User=pcast
+  Group=pcast
+  WorkingDirectory=/opt/aura/app/backend
+
+  Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk
+  Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=file:/opt/aura/app/config/
+  # Heap: tune for host RAM. Example for a 16–32 GB server:
+  Environment=JAVA_TOOL_OPTIONS=-Xms2g -Xmx8g
+
+  ExecStart=/usr/bin/java \
+    -Dspring.config.additional-location=file:/opt/aura/app/config/ \
+    -jar /opt/aura/app/backend/aura.jar
+
+  SuccessExitStatus=143
+  Restart=on-failure
+  RestartSec=10
+
+  # Hardening
+  NoNewPrivileges=true
+  PrivateTmp=true
+  ProtectSystem=strict
+  ProtectHome=true
+  ReadWritePaths=/opt/aura/assetstore /opt/aura/logs /opt/aura/app/config
+  LimitNOFILE=65535
+
+  StandardOutput=append:/opt/aura/logs/aura.out.log
+  StandardError=append:/opt/aura/logs/aura.err.log
+
+  [Install]
+  WantedBy=multi-user.target
+
+Then:
+
+  mkdir -p /opt/aura/logs
+  chown pcast:pcast /opt/aura/logs
+  systemctl daemon-reload
+  systemctl enable --now aura
+  systemctl status aura
+  # Local smoke test (from the server):
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/login
+
+
+9. nginx reverse proxy + static UI
+----------------------------------
+9.1 SELinux: allow nginx to proxy to the backend
+
+  setsebool -P httpd_can_network_connect 1
+
+9.2 Site config — /etc/nginx/conf.d/aura.conf
+
+Replace aura.example.edu and certificate paths.
+
+9.2a HTTP only (internal / Rice campus — no TLS yet)
+----------------------------------------------------
+Use this when the host is reachable only on campus (e.g. aura.rice.edu) and
+you do not have a certificate yet. Skip the HTTPS redirect and port 443 block.
+
+  upstream aura_backend {
+      server 127.0.0.1:8081;
+      keepalive 32;
+  }
+
+  server {
+      listen 80;
+      listen [::]:80;
+      server_name aura.rice.edu;
+
+      # Large PDF uploads (match Spring multipart 500MB; leave headroom)
+      client_max_body_size 512m;
+      client_body_timeout  300s;
+
+      # Long-running OCR / tagging / pipeline jobs
+      proxy_connect_timeout 60s;
+      proxy_send_timeout    600s;
+      proxy_read_timeout    600s;
+      send_timeout          600s;
+
+      root /opt/aura/app/frontend;
+      index index.html;
+
+      add_header X-Content-Type-Options nosniff always;
+      add_header X-Frame-Options SAMEORIGIN always;
+      add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+      location / {
+          try_files $uri $uri/ /index.html;
+      }
+
+      location = /index.html {
+          add_header Cache-Control "no-cache";
+      }
+
+      location ~ ^/(api|login|logout|upload|uploadSearchablePDF|uploadLayoutJson|download|getOCR|getSearchablePDF|getAzureSearchablePDF|getLayoutJson|loadToDB)(/|$) {
+          proxy_http_version 1.1;
+          proxy_set_header Host              $host;
+          proxy_set_header X-Real-IP         $remote_addr;
+          proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Connection        "";
+          proxy_buffering off;
+          proxy_request_buffering off;
+          proxy_pass http://aura_backend;
+      }
+
+      location ~ /\. {
+          deny all;
+      }
+  }
+
+DNS: aura.rice.edu must resolve to this server's campus IP (ask Rice IT if needed).
+Firewall: open http only (see 9.3). Test from a machine on the Rice network:
+
+  curl -s -o /dev/null -w '%{http_code}\n' http://aura.rice.edu/
+  curl -s -w '\nHTTP %{http_code}\n' -X POST http://aura.rice.edu/login \
+    -H 'Content-Type: application/x-www-form-urlencoded' \
+    -d 'username=test&password=test'
+
+9.2b HTTPS (production with TLS)
+--------------------------------
+When you have certificate paths, use two server blocks (HTTP redirect + HTTPS):
+
+  upstream aura_backend {
+      server 127.0.0.1:8081;
+      keepalive 32;
+  }
+
+  # Redirect HTTP -> HTTPS
+  server {
+      listen 80;
+      listen [::]:80;
+      server_name aura.example.edu;
+      return 301 https://$host$request_uri;
+  }
+
+  server {
+      listen 443 ssl http2;
+      listen [::]:443 ssl http2;
+      server_name aura.example.edu;
+
+      # --- TLS (institutional or certbot) ---
+      ssl_certificate     /etc/pki/tls/certs/aura.example.edu.crt;
+      ssl_certificate_key /etc/pki/tls/private/aura.example.edu.key;
+      ssl_session_cache   shared:SSL:10m;
+      ssl_session_timeout 1d;
+      ssl_protocols       TLSv1.2 TLSv1.3;
+      ssl_prefer_server_ciphers off;
+
+      # Large PDF uploads (match Spring multipart 500MB; leave headroom)
+      client_max_body_size 512m;
+      client_body_timeout  300s;
+
+      # Long-running OCR / tagging / pipeline jobs
+      proxy_connect_timeout 60s;
+      proxy_send_timeout    600s;
+      proxy_read_timeout    600s;
+      send_timeout          600s;
+
+      root /opt/aura/app/frontend;
+      index index.html;
+
+      # Security headers (adjust CSP if you embed external assets)
+      add_header X-Content-Type-Options nosniff always;
+      add_header X-Frame-Options SAMEORIGIN always;
+      add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+      # React SPA: serve static assets; fall back to index.html
+      location / {
+          try_files $uri $uri/ /index.html;
+      }
+
+      # Do not cache the SPA shell; cache hashed assets aggressively if desired
+      location = /index.html {
+          add_header Cache-Control "no-cache";
+      }
+
+      # Backend API and auth (same-origin; cookies work without CORS tweaks)
+      location ~ ^/(api|login|logout|upload|uploadSearchablePDF|uploadLayoutJson|download|getOCR|getSearchablePDF|getAzureSearchablePDF|getLayoutJson|loadToDB)(/|$) {
+          proxy_http_version 1.1;
+          proxy_set_header Host              $host;
+          proxy_set_header X-Real-IP         $remote_addr;
+          proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_set_header Connection        "";
+          proxy_buffering off;
+          proxy_request_buffering off;
+          proxy_pass http://aura_backend;
+      }
+
+      # Optional: deny direct access to hidden files
+      location ~ /\. {
+          deny all;
+      }
+  }
+
+Validate and reload:
+
+  nginx -t
+  systemctl reload nginx
+
+9.3 Firewall
+
+  firewall-cmd --permanent --add-service=http
+  # HTTPS when TLS is enabled:
+  # firewall-cmd --permanent --add-service=https
+  firewall-cmd --reload
+  # Do NOT open 8081 publicly.
+
+
+10. TLS with Let’s Encrypt (optional)
+-------------------------------------
+If you use certbot on Rocky/RHEL:
+
+  dnf -y install certbot python3-certbot-nginx
+  certbot --nginx -d aura.example.edu
+  systemctl enable --now certbot-renew.timer
+
+
+11. Create / reset an admin user
+--------------------------------
+From the git checkout (needs JDBC settings in application.properties or env):
+
+  cd /opt/aura/workspace
+  # Point createAdmin at the production DB:
+  install -o pcast -g pcast -m 640 /opt/aura/app/config/application.properties \
+    src/main/resources/application.properties
+  # Or use env overrides:
+  # DOCI_URL=jdbc:postgresql://127.0.0.1:5432/pcast \
+  # DOCI_USERNAME=pcast DOCI_PASSWORD='...' \
+  #   ./bin/createAdmin.sh youradmin 'StrongPasswordHere'
+
+  ./bin/createAdmin.sh youradmin 'StrongPasswordHere'
+
+Then disable or change the seed account password.
+
+
+12. Memory / capacity guidance
+------------------------------
+  - OOM during tagging is usually the JVM heap (-Xmx), not free laptop/server RAM.
+  - Example: 24 GB host → start with -Xms2g -Xmx8g and raise if veraPDF/tagging OOMs.
+  - Azure layout auto-chunks PDFs ≥ ~150 pages or ≥ ~25 MB (application logic).
+  - Upload limit is 500 MB (Spring + nginx client_max_body_size).
+  - Asset store can grow large; monitor /opt/aura/assetstore disk usage.
+
+
+13. Upgrades
+------------
+  cd /opt/aura/workspace
+  git fetch --tags
+  git checkout vX.Y.Z          # or main
+  ./mvnw -DskipTests package
+  cd frontend && npm ci && npm run build
+
+  systemctl stop aura
+  install -o pcast -g pcast -m 640 /opt/aura/workspace/target/icr-*.jar /opt/aura/app/backend/aura.jar
+  rsync -a --delete /opt/aura/workspace/frontend/dist/ /opt/aura/app/frontend/
+  chown -R pcast:nginx /opt/aura/app/frontend
+  chmod -R g+rX /opt/aura/app/frontend
+  restorecon -Rv /opt/aura/app/frontend
+  systemctl start aura
+  systemctl reload nginx
+
+Apply any new SQL under src/main/resources/Database/ as documented for that release.
+
+
+14. Operations checklist
+------------------------
+  [ ] HTTPS works; HTTP redirects to HTTPS
+  [ ] Port 8081 bound only to 127.0.0.1 (ss -lntp | grep 8081)
+  [ ] Login works; session cookie set over HTTPS
+  [ ] Upload a small PDF; layout / tagging job completes
+  [ ] Files appear under /opt/aura/assetstore/<username>/
+  [ ] Seed password changed; least-privilege DB user
+  [ ] Logs rotate (logrotate for /opt/aura/logs/*.log)
+  [ ] Disk monitoring on /opt/aura/assetstore
+  [ ] Backups: PostgreSQL dump + assetstore snapshot
+  [ ] SELinux enforcing with httpd_can_network_connect=1
+
+
+15. Logrotate example
+---------------------
+/etc/logrotate.d/aura:
+
+  /opt/aura/logs/*.log {
+      weekly
+      rotate 12
+      compress
+      missingok
+      notifempty
+      copytruncate
+      su pcast pcast
+  }
+
+
+16. Troubleshooting
+-------------------
+  systemctl status aura
+  journalctl -u aura -e
+  tail -f /opt/aura/logs/aura.err.log
+
+  nginx -t
+  tail -f /var/log/nginx/error.log
+
+  # 413 Request Entity Too Large → raise client_max_body_size
+  # 504 Gateway Timeout → raise proxy_read_timeout (long Azure jobs)
+  # 502 Bad Gateway → aura service down or SELinux blocking proxy
+  #    ausearch -m avc -ts recent | grep nginx
+  # Login works on :8081 but not via nginx → check location regex / cookie Secure
+  # Permission denied writing PDFs → chown pcast on doci.baseDIR
+  # 403 on static UI → nginx cannot read /opt/aura/app/frontend (check group + SELinux)
+
+
+17. Security notes
+------------------
+  - Keep application.properties mode 640, owned by pcast.
+  - Restrict SSH; use sudo for deploy.
+  - Prefer institutional SSO later; current auth is form login + session cookie.
+  - CSRF is disabled in the current Spring Security config; rely on same-site
+    deployment behind HTTPS and network controls.
+  - Review Azure / Mathpix / LLM vendor data-handling policies for library content.
+
+
+18. Quick reference paths
+-------------------------
+  Backend jar:       /opt/aura/app/backend/aura.jar
+  Config:            /opt/aura/app/config/application.properties
+  Logs:              /opt/aura/logs/
+  UI static files:   /opt/aura/app/frontend/
+  Asset store:       /opt/aura/assetstore/
+  systemd unit:      /etc/systemd/system/aura.service
+  nginx site:        /etc/nginx/conf.d/aura.conf
+  Source checkout:   /opt/aura/workspace/
+  OS / DB user:      pcast
+
+
+End of install.txt
